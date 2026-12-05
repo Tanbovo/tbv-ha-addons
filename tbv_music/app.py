@@ -60,6 +60,7 @@ FEED_CACHE = {}     # (cat_or_q, limit) -> (items, ts)
 
 def load_state():
     base = {
+        "current": None,
         "queue": [],
         "current_index": -1,
         "favorites": [],
@@ -381,19 +382,17 @@ async def background_loop():
                 continue
             target = STATE.get("selected_target", "mpd_bt")
             mpd = get_mpd_endpoint("mpd_35" if target == "mpd_both" else target)
-            if mpd and STATE["queue"] and 0 <= STATE["current_index"] < len(STATE["queue"]):
-                cur_item = STATE["queue"][STATE["current_index"]]
-                if cur_item.get("type") == "radio":
-                    continue
+            cur_item = STATE.get("current")
+            if mpd and cur_item and cur_item.get("type") != "radio":
                 st = await mpd_command(mpd[0], mpd[1], ["status"])
                 cur_mpd_state = st.get("state")
-                if last_state == "play" and cur_mpd_state == "stop":
-                    if STATE["current_index"] + 1 < len(STATE["queue"]):
-                        STATE["current_index"] += 1
-                        save_state()
-                        await play_item_on_target(target, STATE["queue"][STATE["current_index"]], video=False)
-                        last_state = "play"
-                        continue
+                if last_state == "play" and cur_mpd_state == "stop" and STATE["queue"]:
+                    nxt = STATE["queue"].pop(0)
+                    STATE["current"] = nxt
+                    save_state()
+                    await play_item_on_target(target, nxt, video=False)
+                    last_state = "play"
+                    continue
                 last_state = cur_mpd_state
         except Exception:
             pass
@@ -474,15 +473,12 @@ async def handle_state(request):
             mpd_info = await mpd_command(mpd[0], mpd[1], ["status"])
         except Exception:
             mpd_info = {"state": "offline"}
-    cur = None
-    idx = STATE.get("current_index", -1)
-    if 0 <= idx < len(STATE["queue"]):
-        cur = STATE["queue"][idx]
+    cur = STATE.get("current")
     return web.json_response({
         "success": True,
         "selected_target": target,
         "current": cur,
-        "current_index": idx,
+        "current_index": -1,
         "queue": STATE["queue"],
         "favorites": STATE["favorites"],
         "sleep_until": STATE.get("sleep_until", 0),
@@ -503,8 +499,7 @@ async def handle_play(request):
         STATE["queue"].append(item)
         save_state()
         return web.json_response({"success": True, "message": "Đã thêm vào hàng chờ", "queue_len": len(STATE["queue"])})
-    STATE["queue"].append(item)
-    STATE["current_index"] = len(STATE["queue"]) - 1
+    STATE["current"] = item
     save_state()
     try:
         res = await play_item_on_target(target, item, video=(mode == "video"))
@@ -530,31 +525,35 @@ async def handle_control(request):
             save_state()
             return web.json_response({"success": True})
         if action == "next":
-            if STATE["current_index"] + 1 < len(STATE["queue"]):
-                STATE["current_index"] += 1
+            if STATE["queue"]:
+                nxt = STATE["queue"].pop(0)
+                STATE["current"] = nxt
                 save_state()
-                res = await play_item_on_target(target, STATE["queue"][STATE["current_index"]])
+                res = await play_item_on_target(target, nxt)
                 return web.json_response({"success": True, **res})
-            return web.json_response({"success": False, "message": "Hết hàng chờ"})
+            return web.json_response({"success": False, "message": "Hàng chờ đang trống"})
         if action == "prev":
-            if STATE["current_index"] - 1 >= 0:
-                STATE["current_index"] -= 1
-                save_state()
-                res = await play_item_on_target(target, STATE["queue"][STATE["current_index"]])
+            if STATE.get("current"):
+                res = await play_item_on_target(target, STATE["current"])
                 return web.json_response({"success": True, **res})
-            return web.json_response({"success": False, "message": "Đang ở bài đầu tiên"})
+            return web.json_response({"success": False, "message": "Chưa có bài đang phát"})
         if action == "play_index":
             idx = int(body.get("index", 0))
             if 0 <= idx < len(STATE["queue"]):
-                STATE["current_index"] = idx
+                chosen = STATE["queue"].pop(idx)
+                STATE["current"] = chosen
                 save_state()
-                res = await play_item_on_target(target, STATE["queue"][idx])
+                res = await play_item_on_target(target, chosen)
                 return web.json_response({"success": True, **res})
+        if action == "remove_queue":
+            idx = int(body.get("index", -1))
+            if 0 <= idx < len(STATE["queue"]):
+                STATE["queue"].pop(idx)
+                save_state()
+            return web.json_response({"success": True})
         if action == "clear_queue":
             STATE["queue"] = []
-            STATE["current_index"] = -1
             save_state()
-            await control_target(target, "stop")
             return web.json_response({"success": True})
         if action == "toggle_fav":
             item = body.get("item")
@@ -610,71 +609,59 @@ async def handle_stream_audio(request):
     except Exception as e:
         return web.Response(status=502, text=str(e))
 
-async def resolve_yt_video_urls(vid):
-    key = ("video_pair", vid)
+async def resolve_yt_progressive_mp4(vid):
+    key = ("prog_mp4", vid)
     now = time.time()
     cached = STREAM_CACHE.get(key)
     if cached and (now - cached[1] < 1200):
         return cached[0]
-    fmt = "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/18/best"
+    fmt = "best[height<=720][vcodec^=avc1][acodec!=none][ext=mp4]/18/best[acodec!=none][ext=mp4]/best[ext=mp4]"
     proc = await asyncio.create_subprocess_exec(
-        "yt-dlp", "-f", fmt, "-g", "--no-warnings", f"https://www.youtube.com/watch?v={vid}",
+        "yt-dlp", "-f", fmt, "--dump-single-json", "--no-warnings", f"https://www.youtube.com/watch?v={vid}",
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
     stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25)
-    urls = [l.strip() for l in stdout.decode("utf-8", errors="ignore").splitlines() if l.strip().startswith("http")]
-    if not urls:
-        err_txt = stderr.decode("utf-8", errors="ignore").strip()
-        print(f"[TBV Music] yt-dlp video resolve failed for {vid}: {err_txt}", flush=True)
-        raise RuntimeError(err_txt or "Không lấy được luồng video YouTube")
-    STREAM_CACHE[key] = (urls, now)
-    return urls
+    raw = json.loads(stdout.decode("utf-8", errors="ignore") or "{}")
+    url = raw.get("url")
+    hdrs = raw.get("http_headers") if isinstance(raw.get("http_headers"), dict) else {}
+    if not url:
+        raise RuntimeError(stderr.decode("utf-8", errors="ignore").strip() or "No progressive MP4")
+    info = {"url": url, "headers": hdrs}
+    STREAM_CACHE[key] = (info, now)
+    return info
 
 async def handle_stream_video(request):
     vid = request.match_info["vid"].replace(".mp4", "")
     try:
-        urls = await resolve_yt_video_urls(vid)
+        info = await resolve_yt_progressive_mp4(vid)
+        req_headers = dict(info.get("headers") or {})
+        if "Range" in request.headers:
+            req_headers["Range"] = request.headers["Range"]
+        timeout = ClientTimeout(total=None, sock_connect=15, sock_read=60)
+        async with ClientSession(timeout=timeout) as sess:
+            async with sess.get(info["url"], headers=req_headers) as upstream:
+                if upstream.status in (200, 206):
+                    resp_headers = {
+                        "Content-Type": upstream.headers.get("Content-Type", "video/mp4"),
+                        "Accept-Ranges": "bytes",
+                        "Access-Control-Allow-Origin": "*",
+                    }
+                    for h in ("Content-Length", "Content-Range"):
+                        if h in upstream.headers:
+                            resp_headers[h] = upstream.headers[h]
+                    resp = web.StreamResponse(status=upstream.status, headers=resp_headers)
+                    await resp.prepare(request)
+                    try:
+                        async for chunk in upstream.content.iter_chunked(65536):
+                            await resp.write(chunk)
+                    except (ConnectionResetError, asyncio.CancelledError):
+                        pass
+                    return resp
+                print(f"[TBV Music] Progressive MP4 upstream status {upstream.status} for {vid}", flush=True)
+                return web.Response(status=upstream.status, text="Upstream rejected video stream")
     except Exception as e:
+        print(f"[TBV Music] Video error ({vid}): {e}", flush=True)
         return web.Response(status=502, text=str(e))
-
-    ff_cmd = ["ffmpeg", "-loglevel", "error", "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
-    if len(urls) >= 2:
-        ff_cmd += ["-i", urls[0], "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-i", urls[1], "-map", "0:v:0", "-map", "1:a:0"]
-    else:
-        ff_cmd += ["-i", urls[0]]
-    ff_cmd += [
-        "-c", "copy",
-        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
-        "-f", "mp4", "pipe:1"
-    ]
-
-    ff_proc = await asyncio.create_subprocess_exec(
-        *ff_cmd,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-    )
-    resp = web.StreamResponse(status=200, headers={
-        "Content-Type": "video/mp4",
-        "Cache-Control": "no-store",
-        "Access-Control-Allow-Origin": "*",
-    })
-    await resp.prepare(request)
-    try:
-        while True:
-            chunk = await ff_proc.stdout.read(65536)
-            if not chunk:
-                break
-            await resp.write(chunk)
-    except (ConnectionResetError, asyncio.CancelledError):
-        pass
-    finally:
-        try:
-            ff_proc.kill()
-            _, err_b = await ff_proc.communicate()
-            if err_b:
-                print(f"[TBV Music] ffmpeg video stderr ({vid}): {err_b.decode('utf-8', errors='ignore')[:300]}", flush=True)
-        except Exception:
-            pass
-    return resp
 
 async def handle_stream_radio(request):
     sid = request.match_info["sid"].replace(".mp3", "")
@@ -737,8 +724,8 @@ async def handle_nas_play_folder(request):
         tracks = data.get("tracks") or []
         if not tracks:
             return web.json_response({"success": False, "message": "Thư mục này chưa có file nhạc nào!"}, status=400)
-        STATE["queue"] = list(tracks)
-        STATE["current_index"] = 0
+        STATE["current"] = tracks[0]
+        STATE["queue"] = list(tracks[1:])
         save_state()
         res = await play_item_on_target(target, tracks[0], video=False)
         return web.json_response({"success": True, **res, "count": len(tracks), "current": tracks[0]})

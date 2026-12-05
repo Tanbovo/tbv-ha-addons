@@ -166,11 +166,12 @@
       position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
       background: rgba(10, 14, 24, 0.96); backdrop-filter: blur(14px);
       border-top: 1px solid var(--border);
-      display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px 4px 10px;
+      display: grid; grid-template-columns: repeat(6, 1fr); padding: 6px 2px 10px;
     }
     .bnav button {
-      background: none; border: none; color: var(--muted); font-size: 11px; font-weight: 700;
-      display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; padding: 4px 2px;
+      background: none; border: none; color: var(--muted); font-size: 10.5px; font-weight: 700;
+      display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer;
+      padding: 4px 2px; white-space: nowrap;
     }
     .bnav button span.ic { font-size: 18px; }
     .bnav button.active { color: var(--accent); }
@@ -198,9 +199,6 @@
     <div class="brand"><div class="brand-icon">▶</div><span>TBV Music</span></div>
     <div style="display:flex; gap:6px; align-items:center;">
       <select id="targetSel" class="target-select" onchange="changeTarget()"></select>
-      <button class="cbtn" style="width:34px;height:34px;border-radius:9px;" onclick="openDevManager()" title="Ẩn / Hiện thiết bị phát">🎚️</button>
-      <button class="cbtn" style="width:34px;height:34px;border-radius:9px;" onclick="switchTab('timer')" title="Hẹn giờ tắt nhạc">⏰</button>
-      <button class="cbtn" style="width:34px;height:34px;border-radius:9px;" onclick="updateYtdlp()" title="Cập nhật yt-dlp">🔄</button>
     </div>
   </div>
 
@@ -254,11 +252,12 @@
   </div>
 
   <div class="bnav">
-    <button class="active" id="nav-discover" onclick="switchTab('discover')"><span class="ic">🏠</span>YouTube</button>
-    <button id="nav-nas" onclick="switchTab('nas')"><span class="ic">📂</span>Nhạc NAS</button>
-    <button id="nav-radio" onclick="switchTab('radio')"><span class="ic">📻</span>Radio</button>
-    <button id="nav-queue" onclick="switchTab('queue')"><span class="ic">📋</span>Chờ (<span id="qCount">0</span>)</button>
-    <button id="nav-fav" onclick="switchTab('fav')"><span class="ic">❤️</span>Yêu thích</button>
+    <button class="active" id="nav-discover" onclick="switchTab('discover')"><span class="ic">🏠</span><span>YouTube</span></button>
+    <button id="nav-nas" onclick="switchTab('nas')"><span class="ic">📂</span><span>NAS</span></button>
+    <button id="nav-radio" onclick="switchTab('radio')"><span class="ic">📻</span><span>Radio</span></button>
+    <button id="nav-queue" onclick="switchTab('queue')"><span class="ic">📋</span><span>Chờ (<span id="qCount">0</span>)</span></button>
+    <button id="nav-fav" onclick="switchTab('fav')"><span class="ic">❤️</span><span>Thích</span></button>
+    <button id="nav-settings" onclick="switchTab('settings')"><span class="ic">⚙️</span><span>Cài đặt</span></button>
   </div>
 
   <div class="modal-bg" id="videoModal" onclick="if(event.target===this) closeVideo()">
@@ -553,6 +552,7 @@
       if (btn) btn.classList.add('active');
       document.getElementById('discoverControls').style.display = (tab === 'discover') ? 'block' : 'none';
       if (tab === 'nas' && !nasLoaded) { loadNas(''); return; }
+      if (tab === 'settings') { loadNasConfig().then(renderTab); return; }
       renderTab();
     }
 
@@ -596,7 +596,7 @@
             <div class="vsub">${esc(it.channel)} • ${fmtDur(it.duration)}</div>
           </div>
           ${isQueue
-            ? `<button class="abtn primary" style="flex:0 0 64px;" onclick="ctrl('play_index',{index:${idx}})">▶ Phát</button>`
+            ? `<button class="abtn primary" style="flex:0 0 62px;" onclick="ctrl('play_index',{index:${idx}})">▶ Phát</button><button class="abtn icon" style="color:#fb7185;" onclick="ctrl('remove_queue',{index:${idx}})" title="Xóa khỏi hàng chờ">✕</button>`
             : `<button class="abtn primary" style="flex:0 0 68px;" onclick="playItem('${encItem}','now')">▶ Nghe</button>`}
         </div>`;
       }).join('') + '</div>';
@@ -652,17 +652,57 @@
         box.innerHTML = `<div class="sec-head"><h2>📋 Hàng chờ</h2>${clr}</div>` + renderList(appState.queue, true);
       } else if (activeTab === 'fav') {
         box.innerHTML = renderGrid(appState.favorites || [], '❤️ Bài hát & Video yêu thích', false);
-      } else if (activeTab === 'timer') {
-        box.innerHTML = `<div class="vcard" style="padding:18px;gap:12px;">
-          <b style="font-size:15px;">⏰ Hẹn giờ tự động tắt loa</b>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="abtn" style="flex:0 0 85px;padding:10px;" onclick="setSleep(15)">15 phút</button>
-            <button class="abtn" style="flex:0 0 85px;padding:10px;" onclick="setSleep(30)">30 phút</button>
-            <button class="abtn" style="flex:0 0 85px;padding:10px;" onclick="setSleep(60)">60 phút</button>
-            <button class="abtn" style="flex:0 0 85px;padding:10px;" onclick="setSleep(90)">90 phút</button>
-            <button class="abtn primary" style="flex:0 0 110px;padding:10px;" onclick="setSleep(0)">Hủy hẹn giờ</button>
-          </div>
-        </div>`;
+      } else if (activeTab === 'settings') {
+        const hiddenSet = new Set(hiddenTargetsCache);
+        const devChecks = allTargetsCache.map(t => {
+          const checked = !hiddenSet.has(t.id) ? 'checked' : '';
+          return `<label style="display:flex;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--border);padding:9px 11px;border-radius:10px;cursor:pointer;font-size:13px;">
+            <input type="checkbox" class="devMgrChk" value="${esc(t.id)}" ${checked} style="width:16px;height:16px;accent-color:#ff2d55;">
+            <span>${esc(t.name)}</span>
+          </label>`;
+        }).join('');
+        box.innerHTML = `
+          <div class="sec-head"><h2>⚙️ Cài đặt hệ thống TBV Music</h2></div>
+          <div style="display:flex;flex-direction:column;gap:14px;">
+            <div class="vcard" style="padding:16px;gap:10px;">
+              <b style="font-size:14.5px;color:#38bdf8;">📂 1. Kết nối Kho Nhạc NAS (SMB)</b>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;">
+                <div><label style="font-size:11px;color:var(--muted);">IP NAS</label><input id="nasHost" value="${esc(nasCfg.host)}" style="width:100%;margin-top:3px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:#fff;font-size:13px;"></div>
+                <div><label style="font-size:11px;color:var(--muted);">Tên Share</label><input id="nasShare" value="${esc(nasCfg.share)}" style="width:100%;margin-top:3px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:#fff;font-size:13px;"></div>
+                <div><label style="font-size:11px;color:var(--muted);">Thư mục nhạc</label><input id="nasSub" value="${esc(nasCfg.subfolder)}" style="width:100%;margin-top:3px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:#fff;font-size:13px;"></div>
+                <div><label style="font-size:11px;color:var(--muted);">Tài khoản SMB</label><input id="nasUser" value="${esc(nasCfg.user)}" style="width:100%;margin-top:3px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:#fff;font-size:13px;"></div>
+                <div><label style="font-size:11px;color:var(--muted);">Mật khẩu SMB</label><input id="nasPass" type="password" placeholder="${nasCfg.has_pass ? '(đã lưu — nhập để đổi)' : 'Nhập mật khẩu NAS'}" style="width:100%;margin-top:3px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:#fff;font-size:13px;"></div>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px;">
+                <button class="abtn primary" style="flex:0 0 auto;padding:9px 16px;" onclick="saveAndTestNas()">🔌 Kiểm tra &amp; Lưu kết nối NAS</button>
+                <span id="nasTestStatus" style="font-size:12px;color:#38bdf8;">${esc(nasError)}</span>
+              </div>
+            </div>
+
+            <div class="vcard" style="padding:16px;gap:10px;">
+              <b style="font-size:14.5px;color:#38bdf8;">🎚️ 2. Quản lý Ẩn / Hiện thiết bị phát (Loa &amp; Tivi)</b>
+              <div style="font-size:12px;color:var(--muted);">Bỏ tích những thiết bị trùng hoặc không dùng để danh sách chọn loa gọn gàng hơn:</div>
+              <div style="display:flex;flex-direction:column;gap:7px;">${devChecks}</div>
+              <div><button class="abtn primary" style="flex:0 0 auto;padding:9px 16px;" onclick="saveDevManager()">💾 Lưu danh sách thiết bị</button></div>
+            </div>
+
+            <div class="vcard" style="padding:16px;gap:10px;">
+              <b style="font-size:14.5px;color:#38bdf8;">⏰ 3. Hẹn giờ tự động tắt nhạc</b>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="abtn" style="flex:0 0 82px;padding:9px;" onclick="setSleep(15)">15 phút</button>
+                <button class="abtn" style="flex:0 0 82px;padding:9px;" onclick="setSleep(30)">30 phút</button>
+                <button class="abtn" style="flex:0 0 82px;padding:9px;" onclick="setSleep(60)">60 phút</button>
+                <button class="abtn" style="flex:0 0 82px;padding:9px;" onclick="setSleep(90)">90 phút</button>
+                <button class="abtn primary" style="flex:0 0 110px;padding:9px;" onclick="setSleep(0)">Hủy hẹn giờ</button>
+              </div>
+            </div>
+
+            <div class="vcard" style="padding:16px;gap:10px;">
+              <b style="font-size:14.5px;color:#38bdf8;">🔄 4. Bảo trì bộ giải mã YouTube</b>
+              <div style="font-size:12px;color:var(--muted);">Nếu YouTube thay đổi thuật toán gây lỗi tìm kiếm hoặc phát nhạc, bấm nút dưới để tự cập nhật yt-dlp mới nhất:</div>
+              <div><button class="abtn" style="flex:0 0 auto;padding:9px 16px;" onclick="updateYtdlp()">🔄 Cập nhật yt-dlp ngay</button></div>
+            </div>
+          </div>`;
       }
     }
 
