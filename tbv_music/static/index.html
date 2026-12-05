@@ -269,7 +269,7 @@
           <button class="abtn primary" style="padding:6px 12px;" onclick="closeVideo()">✕ Đóng</button>
         </div>
       </div>
-      <video id="videoPlayer" controls autoplay playsinline></video>
+      <video id="videoPlayer" controls autoplay playsinline webkit-playsinline preload="metadata"></video>
     </div>
   </div>
 
@@ -736,12 +736,16 @@
           body: JSON.stringify({ item, target, mode: 'video' })
         });
         toast('✅ Đã gửi video lên Tivi!');
+        loadState();
         return;
       }
       document.getElementById('videoTitle').textContent = item.title;
       const vp = document.getElementById('videoPlayer');
+      vp.onerror = () => toast('⚠️ Không tải được video này, bác thử bài khác nhé!');
+      vp.pause();
       vp.src = `./stream/video/${encodeURIComponent(item.id)}.mp4`;
       document.getElementById('videoModal').style.display = 'flex';
+      vp.load();
       vp.play().catch(() => {});
     }
 

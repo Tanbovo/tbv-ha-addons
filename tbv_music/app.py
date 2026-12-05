@@ -609,58 +609,159 @@ async def handle_stream_audio(request):
     except Exception as e:
         return web.Response(status=502, text=str(e))
 
-async def resolve_yt_progressive_mp4(vid):
+async def resolve_yt_progressive_mp4(vid, force_refresh=False):
     key = ("prog_mp4", vid)
     now = time.time()
-    cached = STREAM_CACHE.get(key)
-    if cached and (now - cached[1] < 1200):
-        return cached[0]
-    fmt = "best[height<=720][vcodec^=avc1][acodec!=none][ext=mp4]/18/best[acodec!=none][ext=mp4]/best[ext=mp4]"
+    if not force_refresh:
+        cached = STREAM_CACHE.get(key)
+        if cached and (now - cached[1] < 1200):
+            return cached[0]
+    fmt = "best[protocol=https][height<=720][vcodec^=avc1][acodec!=none][ext=mp4]/18/best[protocol=https][acodec!=none][ext=mp4]"
     proc = await asyncio.create_subprocess_exec(
         "yt-dlp", "-f", fmt, "--dump-single-json", "--no-warnings", f"https://www.youtube.com/watch?v={vid}",
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
     stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25)
     raw = json.loads(stdout.decode("utf-8", errors="ignore") or "{}")
-    url = raw.get("url")
+    url = raw.get("url") or ""
+    proto = str(raw.get("protocol") or "").lower()
     hdrs = raw.get("http_headers") if isinstance(raw.get("http_headers"), dict) else {}
+    fid = raw.get("format_id") or ""
+
+    if not url or "m3u8" in proto or ".m3u8" in url or "manifest.googlevideo.com" in url:
+        url = ""
+        for f in reversed(raw.get("formats") or []):
+            f_url = f.get("url") or ""
+            f_proto = str(f.get("protocol") or "").lower()
+            if (
+                f_url.startswith("http")
+                and f_proto in ("https", "http")
+                and ".m3u8" not in f_url
+                and "manifest.googlevideo.com" not in f_url
+                and f.get("ext") == "mp4"
+                and f.get("vcodec") not in (None, "none")
+                and f.get("acodec") not in (None, "none")
+            ):
+                url = f_url
+                fid = f.get("format_id") or ""
+                proto = f_proto
+                if isinstance(f.get("http_headers"), dict):
+                    hdrs = f["http_headers"]
+                break
+
     if not url:
-        raise RuntimeError(stderr.decode("utf-8", errors="ignore").strip() or "No progressive MP4")
-    info = {"url": url, "headers": hdrs}
+        raise RuntimeError(stderr.decode("utf-8", errors="ignore").strip() or "No progressive HTTPS MP4")
+
+    clean_hdrs = {k: v for k, v in hdrs.items() if k.lower() not in ("host", "accept-encoding", "range")}
+    clean_hdrs["Accept-Encoding"] = "identity"
+    info = {"url": url, "headers": clean_hdrs, "format_id": fid, "protocol": proto}
     STREAM_CACHE[key] = (info, now)
+    print(f"[TBV Music] Resolved video {vid}: fmt={fid} proto={proto}", flush=True)
     return info
+
+def _video_cors_headers():
+    return {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+        "Access-Control-Allow-Headers": "Range, Content-Type",
+        "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges",
+    }
+
+async def handle_stream_video_options(request):
+    return web.Response(status=204, headers=_video_cors_headers())
+
+async def _stream_video_ffmpeg_fallback(request, vid):
+    fmt = "best[height<=720][vcodec^=avc1][acodec!=none]/best[height<=720]/best"
+    proc_url = await asyncio.create_subprocess_exec(
+        "yt-dlp", "-f", fmt, "-g", "--no-warnings", f"https://www.youtube.com/watch?v={vid}",
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
+    stdout, _ = await asyncio.wait_for(proc_url.communicate(), timeout=25)
+    lines = [l.strip() for l in stdout.decode("utf-8", errors="ignore").splitlines() if l.strip().startswith("http")]
+    if not lines:
+        return web.Response(status=502, text="Không lấy được luồng video YouTube")
+    src = lines[0]
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
+        "-i", src, "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+        "-f", "mp4", "pipe:1",
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+    )
+    headers = {"Content-Type": "video/mp4", "Cache-Control": "no-store", **_video_cors_headers()}
+    resp = web.StreamResponse(status=200, headers=headers)
+    await resp.prepare(request)
+    try:
+        while True:
+            chunk = await proc.stdout.read(65536)
+            if not chunk:
+                break
+            await resp.write(chunk)
+    except (ConnectionResetError, asyncio.CancelledError):
+        pass
+    finally:
+        try:
+            proc.kill()
+            await proc.wait()
+        except Exception:
+            pass
+    return resp
 
 async def handle_stream_video(request):
     vid = request.match_info["vid"].replace(".mp4", "")
+    is_head = (request.method == "HEAD")
     try:
-        info = await resolve_yt_progressive_mp4(vid)
-        req_headers = dict(info.get("headers") or {})
-        if "Range" in request.headers:
-            req_headers["Range"] = request.headers["Range"]
-        timeout = ClientTimeout(total=None, sock_connect=15, sock_read=60)
-        async with ClientSession(timeout=timeout) as sess:
-            async with sess.get(info["url"], headers=req_headers) as upstream:
-                if upstream.status in (200, 206):
-                    resp_headers = {
-                        "Content-Type": upstream.headers.get("Content-Type", "video/mp4"),
-                        "Accept-Ranges": "bytes",
-                        "Access-Control-Allow-Origin": "*",
-                    }
-                    for h in ("Content-Length", "Content-Range"):
-                        if h in upstream.headers:
-                            resp_headers[h] = upstream.headers[h]
-                    resp = web.StreamResponse(status=upstream.status, headers=resp_headers)
-                    await resp.prepare(request)
-                    try:
-                        async for chunk in upstream.content.iter_chunked(65536):
-                            await resp.write(chunk)
-                    except (ConnectionResetError, asyncio.CancelledError):
-                        pass
-                    return resp
-                print(f"[TBV Music] Progressive MP4 upstream status {upstream.status} for {vid}", flush=True)
-                return web.Response(status=upstream.status, text="Upstream rejected video stream")
+        for attempt in range(2):
+            info = await resolve_yt_progressive_mp4(vid, force_refresh=(attempt > 0))
+            req_headers = dict(info.get("headers") or {})
+            if is_head:
+                req_headers["Range"] = "bytes=0-0"
+            elif "Range" in request.headers:
+                req_headers["Range"] = request.headers["Range"]
+            timeout = ClientTimeout(total=None, sock_connect=15, sock_read=60)
+            async with ClientSession(timeout=timeout) as sess:
+                async with sess.get(info["url"], headers=req_headers) as upstream:
+                    ctype = (upstream.headers.get("Content-Type") or "video/mp4").lower()
+                    if upstream.status in (403, 410) and attempt == 0:
+                        STREAM_CACHE.pop(("prog_mp4", vid), None)
+                        continue
+                    if upstream.status in (200, 206) and not ctype.startswith(("text/", "application/vnd.apple.mpegurl", "application/x-mpegurl")):
+                        resp_headers = {
+                            "Content-Type": "video/mp4",
+                            "Accept-Ranges": "bytes",
+                            **_video_cors_headers(),
+                        }
+                        if is_head:
+                            cr = upstream.headers.get("Content-Range", "")
+                            if "/" in cr:
+                                total = cr.rsplit("/", 1)[-1]
+                                if total.isdigit():
+                                    resp_headers["Content-Length"] = total
+                            elif "Content-Length" in upstream.headers:
+                                resp_headers["Content-Length"] = upstream.headers["Content-Length"]
+                            return web.Response(status=200, headers=resp_headers)
+                        for h in ("Content-Length", "Content-Range"):
+                            if h in upstream.headers:
+                                resp_headers[h] = upstream.headers[h]
+                        resp = web.StreamResponse(status=upstream.status, headers=resp_headers)
+                        await resp.prepare(request)
+                        try:
+                            async for chunk in upstream.content.iter_chunked(65536):
+                                await resp.write(chunk)
+                        except (ConnectionResetError, asyncio.CancelledError):
+                            pass
+                        return resp
+                    print(f"[TBV Music] Progressive MP4 rejected ({upstream.status}, {ctype}) for {vid}, falling back to ffmpeg", flush=True)
+                    break
     except Exception as e:
-        print(f"[TBV Music] Video error ({vid}): {e}", flush=True)
+        print(f"[TBV Music] Progressive MP4 error ({vid}): {e}, falling back to ffmpeg", flush=True)
+
+    if is_head:
+        return web.Response(status=200, headers={"Content-Type": "video/mp4", **_video_cors_headers()})
+    try:
+        return await _stream_video_ffmpeg_fallback(request, vid)
+    except Exception as e:
+        print(f"[TBV Music] Video fallback error ({vid}): {e}", flush=True)
         return web.Response(status=502, text=str(e))
 
 async def handle_stream_radio(request):
@@ -846,6 +947,7 @@ app.router.add_post("/api/control", handle_control)
 app.router.add_post("/api/update-ytdlp", handle_update_ytdlp)
 app.router.add_get("/stream/audio/{vid}", handle_stream_audio)
 app.router.add_get("/stream/video/{vid}", handle_stream_video)
+app.router.add_route("OPTIONS", "/stream/video/{vid}", handle_stream_video_options)
 app.router.add_get("/stream/radio/{sid}", handle_stream_radio)
 app.router.add_get("/api/nas/config", handle_nas_config_get)
 app.router.add_post("/api/nas/config", handle_nas_config_post)
