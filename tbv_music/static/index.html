@@ -198,6 +198,7 @@
     <div class="brand"><div class="brand-icon">▶</div><span>TBV Music</span></div>
     <div style="display:flex; gap:6px; align-items:center;">
       <select id="targetSel" class="target-select" onchange="changeTarget()"></select>
+      <button class="cbtn" style="width:34px;height:34px;border-radius:9px;" onclick="openDevManager()" title="Ẩn / Hiện thiết bị phát">🎚️</button>
       <button class="cbtn" style="width:34px;height:34px;border-radius:9px;" onclick="switchTab('timer')" title="Hẹn giờ tắt nhạc">⏰</button>
       <button class="cbtn" style="width:34px;height:34px;border-radius:9px;" onclick="updateYtdlp()" title="Cập nhật yt-dlp">🔄</button>
     </div>
@@ -270,6 +271,18 @@
         </div>
       </div>
       <video id="videoPlayer" controls autoplay playsinline></video>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="devModal" onclick="if(event.target===this) closeDevManager()">
+    <div class="modal-box" style="max-width:440px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <b style="font-size:15px; color:#38bdf8;">🎚️ Quản lý thiết bị phát (Ẩn / Hiện)</b>
+        <button class="abtn primary" style="flex:0 0 auto;padding:6px 12px;" onclick="closeDevManager()">✕ Đóng</button>
+      </div>
+      <div style="font-size:12px; color:#94a3b8; margin-bottom:10px;">Bỏ tích những thiết bị trùng lặp hoặc không dùng để danh sách loa gọn gàng hơn:</div>
+      <div id="devMgrList" style="display:flex; flex-direction:column; gap:8px; max-height:55vh; overflow-y:auto; margin-bottom:14px;"></div>
+      <button class="abtn primary" style="width:100%; padding:10px;" onclick="saveDevManager()">💾 Lưu danh sách thiết bị</button>
     </div>
   </div>
 
@@ -413,12 +426,48 @@
       window._tTo = setTimeout(() => { el.style.display = 'none'; }, 2600);
     }
 
+    let allTargetsCache = [];
+    let hiddenTargetsCache = [];
+
     async function loadTargets() {
       const res = await fetch('./api/targets');
       const data = await res.json();
+      allTargetsCache = data.all_targets || data.targets || [];
+      hiddenTargetsCache = data.hidden_targets || [];
       const sel = document.getElementById('targetSel');
       sel.innerHTML = (data.targets || []).map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
-      if (data.selected) sel.value = data.selected;
+      if (data.selected && (data.targets || []).some(t => t.id === data.selected)) sel.value = data.selected;
+    }
+
+    function openDevManager() {
+      const box = document.getElementById('devMgrList');
+      const hiddenSet = new Set(hiddenTargetsCache);
+      box.innerHTML = allTargetsCache.map(t => {
+        const checked = !hiddenSet.has(t.id) ? 'checked' : '';
+        return `<label style="display:flex;align-items:center;gap:10px;background:#111827;border:1px solid rgba(148,163,184,0.15);padding:10px 12px;border-radius:10px;cursor:pointer;font-size:13px;">
+          <input type="checkbox" class="devMgrChk" value="${esc(t.id)}" ${checked} style="width:16px;height:16px;accent-color:#ff2d55;">
+          <span>${esc(t.name)}</span>
+        </label>`;
+      }).join('');
+      document.getElementById('devModal').style.display = 'flex';
+    }
+
+    function closeDevManager() {
+      document.getElementById('devModal').style.display = 'none';
+    }
+
+    async function saveDevManager() {
+      const hidden = [];
+      document.querySelectorAll('.devMgrChk').forEach(cb => {
+        if (!cb.checked) hidden.push(cb.value);
+      });
+      await fetch('./api/targets/visibility', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hidden_targets: hidden })
+      });
+      closeDevManager();
+      await loadTargets();
+      toast('✅ Đã lưu danh sách thiết bị!');
     }
 
     async function loadState() {

@@ -65,6 +65,7 @@ def load_state():
         "favorites": [],
         "history": [],
         "selected_target": "mpd_bt",
+        "hidden_targets": [],
         "sleep_until": 0,
     }
     try:
@@ -401,7 +402,7 @@ async def handle_index(request):
     return web.FileResponse("/app/static/index.html")
 
 async def handle_targets(request):
-    targets = [
+    all_targets = [
         {"id": "mpd_bt", "name": "🔵 Loa Bluetooth (BT Audio)", "kind": "mpd"},
         {"id": "mpd_35", "name": "🔊 Loa 3.5mm (Dell 7050)", "kind": "mpd"},
         {"id": "mpd_both", "name": "🎶 Cả 2 loa (BLE + 3.5mm)", "kind": "mpd_group"},
@@ -412,10 +413,33 @@ async def handle_targets(request):
         eid = s.get("entity_id", "")
         if eid.startswith("media_player.") and s.get("state") != "unavailable":
             fname = (s.get("attributes") or {}).get("friendly_name") or eid
-            if "music_player_home" in eid or "mpd_" in eid:
+            low_e = eid.lower()
+            low_f = fname.lower()
+            # Tự ẩn các thực thể MPD nội bộ trùng với 2 loa MPD gốc
+            if any(k in low_e or k in low_f for k in ("music_player_home", "mpd_", "loa_3_5", "loa 3.5", "loa_ble", "loa ble")):
                 continue
-            targets.append({"id": f"ha:{eid}", "name": f"📺 {fname}", "kind": "ha"})
-    return web.json_response({"success": True, "targets": targets, "selected": STATE.get("selected_target", "mpd_bt")})
+            short_id = eid.replace("media_player.", "")
+            label = f"📺 {fname} ({short_id})"
+            all_targets.append({"id": f"ha:{eid}", "name": label, "kind": "ha"})
+    hidden = set(STATE.get("hidden_targets") or [])
+    visible = [t for t in all_targets if t["id"] not in hidden]
+    if not visible:
+        visible = all_targets[:1]
+    return web.json_response({
+        "success": True,
+        "targets": visible,
+        "all_targets": all_targets,
+        "hidden_targets": list(hidden),
+        "selected": STATE.get("selected_target", "mpd_bt"),
+    })
+
+async def handle_targets_visibility(request):
+    body = await request.json()
+    hidden = body.get("hidden_targets")
+    if isinstance(hidden, list):
+        STATE["hidden_targets"] = [str(x) for x in hidden]
+        save_state()
+    return web.json_response({"success": True, "hidden_targets": STATE.get("hidden_targets", [])})
 
 async def handle_search(request):
     q = request.query.get("q", "").strip()
@@ -588,31 +612,55 @@ async def handle_stream_audio(request):
 
 async def handle_stream_video(request):
     vid = request.match_info["vid"].replace(".mp4", "")
+    yt_url = f"https://www.youtube.com/watch?v={vid}"
+    yt_proc = await asyncio.create_subprocess_exec(
+        "yt-dlp", "-f", "18/best[height<=720][ext=mp4]/best[ext=mp4]/best",
+        "--no-warnings", "--no-part", "-o", "-", yt_url,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+    )
+    ff_proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-i", "pipe:0", "-c", "copy",
+        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+        "-f", "mp4", "pipe:1",
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+    )
+
+    async def pipe_yt_to_ff():
+        try:
+            while True:
+                chunk = await yt_proc.stdout.read(65536)
+                if not chunk:
+                    break
+                ff_proc.stdin.write(chunk)
+                await ff_proc.stdin.drain()
+        except Exception:
+            pass
+        finally:
+            try:
+                ff_proc.stdin.close()
+            except Exception:
+                pass
+
+    pumper = asyncio.create_task(pipe_yt_to_ff())
+    resp = web.StreamResponse(status=200, headers={"Content-Type": "video/mp4", "Cache-Control": "no-store"})
+    await resp.prepare(request)
     try:
-        src = await resolve_yt_url(vid, mode="video")
-        req_headers = {"User-Agent": "Mozilla/5.0"}
-        if "Range" in request.headers:
-            req_headers["Range"] = request.headers["Range"]
-        timeout = ClientTimeout(total=None, sock_connect=15, sock_read=60)
-        async with ClientSession(timeout=timeout) as sess:
-            async with sess.get(src, headers=req_headers) as upstream:
-                resp_headers = {
-                    "Content-Type": upstream.headers.get("Content-Type", "video/mp4"),
-                    "Accept-Ranges": "bytes",
-                }
-                for h in ("Content-Length", "Content-Range"):
-                    if h in upstream.headers:
-                        resp_headers[h] = upstream.headers[h]
-                resp = web.StreamResponse(status=upstream.status, headers=resp_headers)
-                await resp.prepare(request)
-                try:
-                    async for chunk in upstream.content.iter_chunked(65536):
-                        await resp.write(chunk)
-                except (ConnectionResetError, asyncio.CancelledError):
-                    pass
-                return resp
-    except Exception as e:
-        return web.Response(status=502, text=str(e))
+        while True:
+            chunk = await ff_proc.stdout.read(65536)
+            if not chunk:
+                break
+            await resp.write(chunk)
+    except (ConnectionResetError, asyncio.CancelledError):
+        pass
+    finally:
+        pumper.cancel()
+        for p in (ff_proc, yt_proc):
+            try:
+                p.kill()
+                await p.wait()
+            except Exception:
+                pass
+    return resp
 
 async def handle_stream_radio(request):
     sid = request.match_info["sid"].replace(".mp3", "")
@@ -787,6 +835,7 @@ app.on_startup.append(on_startup)
 app.on_cleanup.append(on_cleanup)
 app.router.add_get("/", handle_index)
 app.router.add_get("/api/targets", handle_targets)
+app.router.add_post("/api/targets/visibility", handle_targets_visibility)
 app.router.add_get("/api/search", handle_search)
 app.router.add_get("/api/feed", handle_feed)
 app.router.add_get("/api/radio", handle_radio)
