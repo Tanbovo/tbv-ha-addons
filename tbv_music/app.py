@@ -609,54 +609,82 @@ async def handle_stream_audio(request):
     except Exception as e:
         return web.Response(status=502, text=str(e))
 
-async def resolve_yt_progressive_mp4(vid, force_refresh=False):
-    key = ("prog_mp4", vid)
+async def resolve_yt_video_info(vid, force_refresh=False):
+    key = ("vid_info", vid)
     now = time.time()
     if not force_refresh:
         cached = STREAM_CACHE.get(key)
         if cached and (now - cached[1] < 1200):
             return cached[0]
-    fmt = "best[protocol=https][height<=720][vcodec^=avc1][acodec!=none][ext=mp4]/18/best[protocol=https][acodec!=none][ext=mp4]"
+
     proc = await asyncio.create_subprocess_exec(
-        "yt-dlp", "-f", fmt, "--dump-single-json", "--no-warnings", f"https://www.youtube.com/watch?v={vid}",
+        "yt-dlp", "-J", "--no-warnings", "--no-playlist", f"https://www.youtube.com/watch?v={vid}",
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
-    stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25)
-    raw = json.loads(stdout.decode("utf-8", errors="ignore") or "{}")
-    url = raw.get("url") or ""
-    proto = str(raw.get("protocol") or "").lower()
-    hdrs = raw.get("http_headers") if isinstance(raw.get("http_headers"), dict) else {}
-    fid = raw.get("format_id") or ""
+    stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+    err_txt = stderr.decode("utf-8", errors="ignore").strip()
+    out_txt = stdout.decode("utf-8", errors="ignore").strip()
+    raw = None
+    if out_txt:
+        try:
+            raw = json.loads(out_txt)
+        except Exception:
+            raw = None
+    if not isinstance(raw, dict):
+        raise RuntimeError(f"yt-dlp failed (rc={proc.returncode}): {err_txt[-260:] or 'empty json'}")
 
-    if not url or "m3u8" in proto or ".m3u8" in url or "manifest.googlevideo.com" in url:
-        url = ""
-        for f in reversed(raw.get("formats") or []):
-            f_url = f.get("url") or ""
-            f_proto = str(f.get("protocol") or "").lower()
-            if (
-                f_url.startswith("http")
-                and f_proto in ("https", "http")
-                and ".m3u8" not in f_url
-                and "manifest.googlevideo.com" not in f_url
-                and f.get("ext") == "mp4"
-                and f.get("vcodec") not in (None, "none")
-                and f.get("acodec") not in (None, "none")
-            ):
-                url = f_url
-                fid = f.get("format_id") or ""
-                proto = f_proto
-                if isinstance(f.get("http_headers"), dict):
-                    hdrs = f["http_headers"]
-                break
+    formats = [f for f in (raw.get("formats") or []) if isinstance(f, dict) and str(f.get("url") or "").startswith("http")]
+    base_hdrs = raw.get("http_headers") if isinstance(raw.get("http_headers"), dict) else {}
 
-    if not url:
-        raise RuntimeError(stderr.decode("utf-8", errors="ignore").strip() or "No progressive HTTPS MP4")
+    def clean_h(h):
+        d = {k: v for k, v in (h or base_hdrs).items() if k.lower() not in ("host", "accept-encoding", "range")}
+        d["Accept-Encoding"] = "identity"
+        return d
 
-    clean_hdrs = {k: v for k, v in hdrs.items() if k.lower() not in ("host", "accept-encoding", "range")}
-    clean_hdrs["Accept-Encoding"] = "identity"
-    info = {"url": url, "headers": clean_hdrs, "format_id": fid, "protocol": proto}
+    # 1) Progressive HTTPS MP4 (both video + audio, NOT m3u8) -> works natively on iPhone, PC, Sony TV
+    prog = []
+    for f in formats:
+        url = f.get("url") or ""
+        proto = str(f.get("protocol") or "").lower()
+        vc = str(f.get("vcodec") or "none").lower()
+        ac = str(f.get("acodec") or "none").lower()
+        if proto in ("https", "http") and ".m3u8" not in url and "manifest.googlevideo.com" not in url:
+            if vc != "none" and ac != "none" and f.get("ext") == "mp4":
+                h = int(f.get("height") or 0)
+                prog.append((1 if vc.startswith("avc1") else 0, 1 if h <= 720 else 0, h, f))
+    prog.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+
+    # 2) Separate DASH H.264 video + AAC audio (fallback if no progressive MP4)
+    v_only = []
+    a_only = []
+    hls_avc = []
+    for f in formats:
+        url = f.get("url") or ""
+        proto = str(f.get("protocol") or "").lower()
+        vc = str(f.get("vcodec") or "none").lower()
+        ac = str(f.get("acodec") or "none").lower()
+        h = int(f.get("height") or 0)
+        if proto in ("https", "http") and ".m3u8" not in url:
+            if vc.startswith("avc1") and ac == "none" and h <= 720:
+                v_only.append((h, f))
+            elif vc == "none" and (ac.startswith("mp4a") or f.get("ext") == "m4a"):
+                a_only.append((float(f.get("abr") or 0), f))
+        elif "m3u8" in proto or ".m3u8" in url:
+            if vc.startswith("avc1") and h <= 720:
+                hls_avc.append((1 if ac != "none" else 0, h, f))
+
+    v_only.sort(key=lambda x: x[0], reverse=True)
+    a_only.sort(key=lambda x: x[0], reverse=True)
+    hls_avc.sort(key=lambda x: (x[0], x[1]), reverse=True)
+
+    info = {
+        "prog": {"url": prog[0][3]["url"], "headers": clean_h(prog[0][3].get("http_headers")), "fid": prog[0][3].get("format_id", "")} if prog else None,
+        "dash_v": v_only[0][1]["url"] if v_only else None,
+        "dash_a": a_only[0][1]["url"] if a_only else None,
+        "hls": hls_avc[0][2]["url"] if hls_avc else (raw.get("url") if str(raw.get("url") or "").startswith("http") else None),
+    }
+    print(f"[TBV Music] Video {vid}: prog={info['prog']['fid'] if info['prog'] else 'NONE'}, dash={bool(info['dash_v'] and info['dash_a'])}, hls={bool(info['hls'])}, total_fmts={len(formats)}", flush=True)
     STREAM_CACHE[key] = (info, now)
-    print(f"[TBV Music] Resolved video {vid}: fmt={fid} proto={proto}", flush=True)
     return info
 
 def _video_cors_headers():
@@ -670,28 +698,41 @@ def _video_cors_headers():
 async def handle_stream_video_options(request):
     return web.Response(status=204, headers=_video_cors_headers())
 
-async def _stream_video_ffmpeg_fallback(request, vid):
-    fmt = "best[height<=720][vcodec^=avc1][acodec!=none]/best[height<=720]/best"
-    proc_url = await asyncio.create_subprocess_exec(
-        "yt-dlp", "-f", fmt, "-g", "--no-warnings", f"https://www.youtube.com/watch?v={vid}",
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-    )
-    stdout, _ = await asyncio.wait_for(proc_url.communicate(), timeout=25)
-    lines = [l.strip() for l in stdout.decode("utf-8", errors="ignore").splitlines() if l.strip().startswith("http")]
-    if not lines:
-        return web.Response(status=502, text="Không lấy được luồng video YouTube")
-    src = lines[0]
+async def _stream_video_ffmpeg(request, info, vid):
+    if info.get("dash_v") and info.get("dash_a"):
+        cmd = [
+            "ffmpeg", "-i", info["dash_v"], "-i", info["dash_a"],
+            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "copy",
+            "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"
+        ]
+    elif info.get("hls"):
+        cmd = [
+            "ffmpeg", "-i", info["hls"],
+            "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+            "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"
+        ]
+    else:
+        return web.Response(status=502, text="No playable video format")
+
     proc = await asyncio.create_subprocess_exec(
-        "ffmpeg", "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
-        "-i", src, "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
-        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
-        "-f", "mp4", "pipe:1",
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+        *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
+    first_chunk = await proc.stdout.read(32768)
+    if not first_chunk:
+        err = (await proc.stderr.read()).decode("utf-8", errors="ignore")[-300:]
+        print(f"[TBV Music] ffmpeg empty output ({vid}): {err}", flush=True)
+        try:
+            proc.kill()
+            await proc.wait()
+        except Exception:
+            pass
+        return web.Response(status=502, text="ffmpeg failed to produce video")
+
     headers = {"Content-Type": "video/mp4", "Cache-Control": "no-store", **_video_cors_headers()}
     resp = web.StreamResponse(status=200, headers=headers)
     await resp.prepare(request)
     try:
+        await resp.write(first_chunk)
         while True:
             chunk = await proc.stdout.read(65536)
             if not chunk:
@@ -711,58 +752,70 @@ async def handle_stream_video(request):
     vid = request.match_info["vid"].replace(".mp4", "")
     is_head = (request.method == "HEAD")
     try:
+        info = await resolve_yt_video_info(vid)
+    except Exception as e:
+        print(f"[TBV Music] Video resolve error ({vid}): {e}", flush=True)
+        return web.Response(status=502, text=str(e))
+
+    # Tier 1: Direct progressive HTTPS MP4 with Range 206 (best for iPhone, PC, Sony TV)
+    if info.get("prog"):
         for attempt in range(2):
-            info = await resolve_yt_progressive_mp4(vid, force_refresh=(attempt > 0))
-            req_headers = dict(info.get("headers") or {})
+            if attempt > 0:
+                try:
+                    info = await resolve_yt_video_info(vid, force_refresh=True)
+                except Exception:
+                    break
+            prog = info.get("prog")
+            if not prog:
+                break
+            req_headers = dict(prog.get("headers") or {})
             if is_head:
                 req_headers["Range"] = "bytes=0-0"
             elif "Range" in request.headers:
                 req_headers["Range"] = request.headers["Range"]
             timeout = ClientTimeout(total=None, sock_connect=15, sock_read=60)
-            async with ClientSession(timeout=timeout) as sess:
-                async with sess.get(info["url"], headers=req_headers) as upstream:
-                    ctype = (upstream.headers.get("Content-Type") or "video/mp4").lower()
-                    if upstream.status in (403, 410) and attempt == 0:
-                        STREAM_CACHE.pop(("prog_mp4", vid), None)
-                        continue
-                    if upstream.status in (200, 206) and not ctype.startswith(("text/", "application/vnd.apple.mpegurl", "application/x-mpegurl")):
-                        resp_headers = {
-                            "Content-Type": "video/mp4",
-                            "Accept-Ranges": "bytes",
-                            **_video_cors_headers(),
-                        }
-                        if is_head:
-                            cr = upstream.headers.get("Content-Range", "")
-                            if "/" in cr:
-                                total = cr.rsplit("/", 1)[-1]
-                                if total.isdigit():
-                                    resp_headers["Content-Length"] = total
-                            elif "Content-Length" in upstream.headers:
-                                resp_headers["Content-Length"] = upstream.headers["Content-Length"]
-                            return web.Response(status=200, headers=resp_headers)
-                        for h in ("Content-Length", "Content-Range"):
-                            if h in upstream.headers:
-                                resp_headers[h] = upstream.headers[h]
-                        resp = web.StreamResponse(status=upstream.status, headers=resp_headers)
-                        await resp.prepare(request)
-                        try:
-                            async for chunk in upstream.content.iter_chunked(65536):
-                                await resp.write(chunk)
-                        except (ConnectionResetError, asyncio.CancelledError):
-                            pass
-                        return resp
-                    print(f"[TBV Music] Progressive MP4 rejected ({upstream.status}, {ctype}) for {vid}, falling back to ffmpeg", flush=True)
-                    break
-    except Exception as e:
-        print(f"[TBV Music] Progressive MP4 error ({vid}): {e}, falling back to ffmpeg", flush=True)
+            try:
+                async with ClientSession(timeout=timeout) as sess:
+                    async with sess.get(prog["url"], headers=req_headers) as upstream:
+                        ctype = (upstream.headers.get("Content-Type") or "video/mp4").lower()
+                        if upstream.status in (403, 410) and attempt == 0:
+                            STREAM_CACHE.pop(("vid_info", vid), None)
+                            continue
+                        if upstream.status in (200, 206) and not ctype.startswith(("text/", "application/vnd.apple.mpegurl", "application/x-mpegurl")):
+                            resp_headers = {
+                                "Content-Type": "video/mp4",
+                                "Accept-Ranges": "bytes",
+                                **_video_cors_headers(),
+                            }
+                            if is_head:
+                                cr = upstream.headers.get("Content-Range", "")
+                                if "/" in cr:
+                                    total = cr.rsplit("/", 1)[-1]
+                                    if total.isdigit():
+                                        resp_headers["Content-Length"] = total
+                                elif "Content-Length" in upstream.headers:
+                                    resp_headers["Content-Length"] = upstream.headers["Content-Length"]
+                                return web.Response(status=200, headers=resp_headers)
+                            for h in ("Content-Length", "Content-Range"):
+                                if h in upstream.headers:
+                                    resp_headers[h] = upstream.headers[h]
+                            resp = web.StreamResponse(status=upstream.status, headers=resp_headers)
+                            await resp.prepare(request)
+                            try:
+                                async for chunk in upstream.content.iter_chunked(65536):
+                                    await resp.write(chunk)
+                            except (ConnectionResetError, asyncio.CancelledError):
+                                pass
+                            return resp
+                        print(f"[TBV Music] Progressive MP4 rejected ({upstream.status}, {ctype}) for {vid}", flush=True)
+                        break
+            except Exception as e:
+                print(f"[TBV Music] Progressive relay error ({vid}): {e}", flush=True)
+                break
 
     if is_head:
         return web.Response(status=200, headers={"Content-Type": "video/mp4", **_video_cors_headers()})
-    try:
-        return await _stream_video_ffmpeg_fallback(request, vid)
-    except Exception as e:
-        print(f"[TBV Music] Video fallback error ({vid}): {e}", flush=True)
-        return web.Response(status=502, text=str(e))
+    return await _stream_video_ffmpeg(request, info, vid)
 
 async def handle_stream_radio(request):
     sid = request.match_info["sid"].replace(".mp3", "")
@@ -843,14 +896,16 @@ async def handle_stream_nas(request):
     except Exception as e:
         return web.Response(status=500, text=str(e))
 
+    try:
+        fobj = await asyncio.to_thread(lambda: smbclient.open_file(full_path, mode="rb"))
+    except Exception:
+        return web.Response(status=404, text="NAS file not found")
+
     is_mp3 = rel.lower().endswith(".mp3")
     resp = web.StreamResponse(status=200, headers={"Content-Type": "audio/mpeg", "Cache-Control": "no-store"})
     await resp.prepare(request)
 
     if is_mp3:
-        def _open_smb():
-            return smbclient.open_file(full_path, mode="rb")
-        fobj = await asyncio.to_thread(_open_smb)
         try:
             while True:
                 chunk = await asyncio.to_thread(fobj.read, 65536)
@@ -872,7 +927,6 @@ async def handle_stream_nas(request):
         "-f", "mp3", "pipe:1",
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
     )
-    fobj = await asyncio.to_thread(lambda: smbclient.open_file(full_path, mode="rb"))
 
     async def feed_stdin():
         try:
