@@ -323,7 +323,7 @@ async def play_item_on_target(target, item, video=False):
         return {"ok": True, "stream_url": stream_url}
     if target.startswith("ha:"):
         entity_id = target[3:]
-        mtype = "video" if video else "music"
+        mtype = "video/mp4" if video else "audio/mpeg"
         await ha_api("POST", "/services/media_player/play_media", {
             "entity_id": entity_id,
             "media_content_id": stream_url,
@@ -610,39 +610,53 @@ async def handle_stream_audio(request):
     except Exception as e:
         return web.Response(status=502, text=str(e))
 
+async def resolve_yt_video_urls(vid):
+    key = ("video_pair", vid)
+    now = time.time()
+    cached = STREAM_CACHE.get(key)
+    if cached and (now - cached[1] < 1200):
+        return cached[0]
+    fmt = "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/18/best"
+    proc = await asyncio.create_subprocess_exec(
+        "yt-dlp", "-f", fmt, "-g", "--no-warnings", f"https://www.youtube.com/watch?v={vid}",
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25)
+    urls = [l.strip() for l in stdout.decode("utf-8", errors="ignore").splitlines() if l.strip().startswith("http")]
+    if not urls:
+        err_txt = stderr.decode("utf-8", errors="ignore").strip()
+        print(f"[TBV Music] yt-dlp video resolve failed for {vid}: {err_txt}", flush=True)
+        raise RuntimeError(err_txt or "Không lấy được luồng video YouTube")
+    STREAM_CACHE[key] = (urls, now)
+    return urls
+
 async def handle_stream_video(request):
     vid = request.match_info["vid"].replace(".mp4", "")
-    yt_url = f"https://www.youtube.com/watch?v={vid}"
-    yt_proc = await asyncio.create_subprocess_exec(
-        "yt-dlp", "-f", "18/best[height<=720][ext=mp4]/best[ext=mp4]/best",
-        "--no-warnings", "--no-part", "-o", "-", yt_url,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
-    )
-    ff_proc = await asyncio.create_subprocess_exec(
-        "ffmpeg", "-i", "pipe:0", "-c", "copy",
+    try:
+        urls = await resolve_yt_video_urls(vid)
+    except Exception as e:
+        return web.Response(status=502, text=str(e))
+
+    ff_cmd = ["ffmpeg", "-loglevel", "error", "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
+    if len(urls) >= 2:
+        ff_cmd += ["-i", urls[0], "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-i", urls[1], "-map", "0:v:0", "-map", "1:a:0"]
+    else:
+        ff_cmd += ["-i", urls[0]]
+    ff_cmd += [
+        "-c", "copy",
         "-movflags", "frag_keyframe+empty_moov+default_base_moof",
-        "-f", "mp4", "pipe:1",
-        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+        "-f", "mp4", "pipe:1"
+    ]
+
+    ff_proc = await asyncio.create_subprocess_exec(
+        *ff_cmd,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
-
-    async def pipe_yt_to_ff():
-        try:
-            while True:
-                chunk = await yt_proc.stdout.read(65536)
-                if not chunk:
-                    break
-                ff_proc.stdin.write(chunk)
-                await ff_proc.stdin.drain()
-        except Exception:
-            pass
-        finally:
-            try:
-                ff_proc.stdin.close()
-            except Exception:
-                pass
-
-    pumper = asyncio.create_task(pipe_yt_to_ff())
-    resp = web.StreamResponse(status=200, headers={"Content-Type": "video/mp4", "Cache-Control": "no-store"})
+    resp = web.StreamResponse(status=200, headers={
+        "Content-Type": "video/mp4",
+        "Cache-Control": "no-store",
+        "Access-Control-Allow-Origin": "*",
+    })
     await resp.prepare(request)
     try:
         while True:
@@ -653,13 +667,13 @@ async def handle_stream_video(request):
     except (ConnectionResetError, asyncio.CancelledError):
         pass
     finally:
-        pumper.cancel()
-        for p in (ff_proc, yt_proc):
-            try:
-                p.kill()
-                await p.wait()
-            except Exception:
-                pass
+        try:
+            ff_proc.kill()
+            _, err_b = await ff_proc.communicate()
+            if err_b:
+                print(f"[TBV Music] ffmpeg video stderr ({vid}): {err_b.decode('utf-8', errors='ignore')[:300]}", flush=True)
+        except Exception:
+            pass
     return resp
 
 async def handle_stream_radio(request):
