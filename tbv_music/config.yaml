@@ -1,5 +1,5 @@
 name: "TBV Music"
-version: "1.2.2"
+version: "1.2.3"
 slug: "tbv_music"
 description: "YouTube (Nhạc & Video không quảng cáo), Kho Nhạc NAS (SMB) và Radio VOV cho loa Bluetooth, 3.5mm và Tivi trên Home Assistant"
 url: "https://github.com/tanbovo/tbv-ha-addons"
