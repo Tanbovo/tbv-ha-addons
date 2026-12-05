@@ -743,7 +743,8 @@
       const vp = document.getElementById('videoPlayer');
       vp.onerror = () => toast('⚠️ Không tải được video này, bác thử bài khác nhé!');
       vp.pause();
-      vp.src = `./stream/video/${encodeURIComponent(item.id)}.mp4`;
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      vp.src = isIOS ? `./stream/hls/${encodeURIComponent(item.id)}/index.m3u8` : `./stream/video/${encodeURIComponent(item.id)}.mp4`;
       document.getElementById('videoModal').style.display = 'flex';
       vp.load();
       vp.play().catch(() => {});

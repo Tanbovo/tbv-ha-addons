@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import time
 import urllib.parse
 from aiohttp import web, ClientSession, ClientTimeout
@@ -817,6 +818,130 @@ async def handle_stream_video(request):
         return web.Response(status=200, headers={"Content-Type": "video/mp4", **_video_cors_headers()})
     return await _stream_video_ffmpeg(request, info, vid)
 
+
+HLS_ROOT = "/tmp/tbv_hls"
+HLS_JOBS = {}  # safe_vid -> {"proc": Process, "dir": str, "ts": float}
+
+def _cleanup_old_hls(keep_vid=None):
+    os.makedirs(HLS_ROOT, exist_ok=True)
+    # Stop other running HLS ffmpeg processes to save CPU/bandwidth
+    for k in list(HLS_JOBS.keys()):
+        if k == keep_vid:
+            continue
+        job = HLS_JOBS.get(k)
+        if job and job.get("proc") and job["proc"].returncode is None:
+            try:
+                job["proc"].kill()
+            except Exception:
+                pass
+    # Keep at most 3 recent HLS folders in /tmp
+    if len(HLS_JOBS) > 3:
+        ordered = sorted(HLS_JOBS.items(), key=lambda kv: kv[1].get("ts", 0))
+        for k, job in ordered[:-3]:
+            if k == keep_vid:
+                continue
+            HLS_JOBS.pop(k, None)
+            try:
+                shutil.rmtree(job["dir"], ignore_errors=True)
+            except Exception:
+                pass
+
+async def ensure_hls_stream(vid):
+    safe_vid = re.sub(r"[^A-Za-z0-9_-]", "", vid)
+    if not safe_vid:
+        raise RuntimeError("Invalid video id")
+    hls_dir = os.path.join(HLS_ROOT, safe_vid)
+    m3u8_path = os.path.join(hls_dir, "index.m3u8")
+
+    existing = HLS_JOBS.get(safe_vid)
+    if existing and os.path.isfile(m3u8_path):
+        existing["ts"] = time.time()
+        return hls_dir, m3u8_path
+
+    info = await resolve_yt_video_info(vid)
+    _cleanup_old_hls(keep_vid=safe_vid)
+    shutil.rmtree(hls_dir, ignore_errors=True)
+    os.makedirs(hls_dir, exist_ok=True)
+
+    seg_pat = os.path.join(hls_dir, "seg_%04d.ts")
+    if info.get("dash_v") and info.get("dash_a"):
+        cmd = [
+            "ffmpeg", "-y", "-i", info["dash_v"], "-i", info["dash_a"],
+            "-map", "0:v:0", "-map", "1:a:0",
+            "-c:v", "copy", "-c:a", "copy",
+            "-f", "hls", "-hls_time", "3", "-hls_list_size", "0",
+            "-hls_playlist_type", "event", "-hls_flags", "temp_file",
+            "-hls_segment_filename", seg_pat, m3u8_path
+        ]
+    elif info.get("hls"):
+        cmd = [
+            "ffmpeg", "-y", "-i", info["hls"],
+            "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+            "-f", "hls", "-hls_time", "3", "-hls_list_size", "0",
+            "-hls_playlist_type", "event", "-hls_flags", "temp_file",
+            "-hls_segment_filename", seg_pat, m3u8_path
+        ]
+    else:
+        raise RuntimeError("No HLS-compatible format available")
+
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+    )
+    HLS_JOBS[safe_vid] = {"proc": proc, "dir": hls_dir, "ts": time.time()}
+
+    # Wait up to 15s for the first segment to appear in index.m3u8
+    for _ in range(75):
+        if os.path.isfile(m3u8_path):
+            try:
+                with open(m3u8_path, "r", encoding="utf-8", errors="ignore") as f:
+                    if ".ts" in f.read():
+                        print(f"[TBV Music] HLS ready for {safe_vid}", flush=True)
+                        return hls_dir, m3u8_path
+            except Exception:
+                pass
+        if proc.returncode is not None:
+            err = (await proc.stderr.read()).decode("utf-8", errors="ignore")[-300:]
+            print(f"[TBV Music] HLS ffmpeg exited ({safe_vid}): {err}", flush=True)
+            raise RuntimeError("HLS transcode failed")
+        await asyncio.sleep(0.2)
+
+    raise RuntimeError("HLS startup timeout")
+
+async def handle_stream_hls_m3u8(request):
+    vid = request.match_info["vid"]
+    try:
+        _, m3u8_path = await ensure_hls_stream(vid)
+        with open(m3u8_path, "r", encoding="utf-8", errors="ignore") as f:
+            body = f.read()
+        return web.Response(
+            text=body,
+            headers={
+                "Content-Type": "application/vnd.apple.mpegurl",
+                "Cache-Control": "no-cache, no-store",
+                **_video_cors_headers(),
+            },
+        )
+    except Exception as e:
+        print(f"[TBV Music] HLS m3u8 error ({vid}): {e}", flush=True)
+        return web.Response(status=502, text=str(e))
+
+async def handle_stream_hls_seg(request):
+    safe_vid = re.sub(r"[^A-Za-z0-9_-]", "", request.match_info["vid"])
+    seg = request.match_info["seg"]
+    if not safe_vid or not re.fullmatch(r"seg_\d{4}\.ts", seg):
+        return web.Response(status=400, text="Invalid segment")
+    seg_path = os.path.join(HLS_ROOT, safe_vid, seg)
+    if not os.path.isfile(seg_path):
+        return web.Response(status=404, text="Segment not found")
+    return web.FileResponse(
+        seg_path,
+        headers={
+            "Content-Type": "video/mp2t",
+            "Cache-Control": "public, max-age=3600",
+            **_video_cors_headers(),
+        },
+    )
+
 async def handle_stream_radio(request):
     sid = request.match_info["sid"].replace(".mp3", "")
     st = next((x for x in RADIO_STATIONS if x["id"] == sid), None)
@@ -1002,6 +1127,8 @@ app.router.add_post("/api/update-ytdlp", handle_update_ytdlp)
 app.router.add_get("/stream/audio/{vid}", handle_stream_audio)
 app.router.add_get("/stream/video/{vid}", handle_stream_video)
 app.router.add_route("OPTIONS", "/stream/video/{vid}", handle_stream_video_options)
+app.router.add_get("/stream/hls/{vid}/index.m3u8", handle_stream_hls_m3u8)
+app.router.add_get("/stream/hls/{vid}/{seg}", handle_stream_hls_seg)
 app.router.add_get("/stream/radio/{sid}", handle_stream_radio)
 app.router.add_get("/api/nas/config", handle_nas_config_get)
 app.router.add_post("/api/nas/config", handle_nas_config_post)
