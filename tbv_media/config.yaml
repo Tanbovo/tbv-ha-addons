@@ -1,5 +1,5 @@
 name: "TBV Media"
-version: "2.0.0"
+version: "2.0.2"
 slug: "tbv_media"
 description: "Trung tâm giải trí hợp nhất: YouTube không quảng cáo, nhiều nguồn NAS (SMB & cục bộ — Nhạc & Phim), Radio VOV, phát loa Bluetooth, 3.5mm và chiếu lên Tivi"
 url: "https://github.com/Tanbovo/tbv-ha-addons"
@@ -23,9 +23,9 @@ ports_description:
   8099/tcp: "TBV Media Audio/Video Stream Relay"
 options:
   lan_ip: ""
-  mpd_35_host: "10.0.1.10"
+  mpd_35_host: ""
   mpd_35_port: 6600
-  mpd_bt_host: "d4261985-bluetooth-audio-manager"
+  mpd_bt_host: ""
   mpd_bt_port: 6600
   audio_bitrate: "192k"
   smb_host: ""

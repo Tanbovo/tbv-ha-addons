@@ -304,7 +304,7 @@
     let nasData = { path: '', folders: [], tracks: [], videos: [] };
     let nasLoaded = false;
     let nasError = '';
-    let haCfg = { url: 'http://10.0.1.11:8123', has_token: false, lan_ip: '', mpd_35_host: '10.0.1.10', mpd_35_port: 6600, mpd_bt_host: '', mpd_bt_port: 6600 };
+    let haCfg = { url: '', has_token: false, lan_ip: '', mpd_35_host: '', mpd_35_port: 6600, mpd_bt_host: '', mpd_bt_port: 6600 };
     let newNasKind = 'smb';
 
     // Show Home button automatically when mounted under /media/ on TBV Smart
@@ -787,10 +787,10 @@
           </div>` : `
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;">
             <div><label style="font-size:11px;color:var(--muted);">Tên hiển thị</label><input id="newNasName" class="s-inp" placeholder="VD: NAS Phòng Khách"></div>
-            <div><label style="font-size:11px;color:var(--muted);">IP NAS</label><input id="newNasHost" class="s-inp" placeholder="10.0.1.13"></div>
+            <div><label style="font-size:11px;color:var(--muted);">IP NAS</label><input id="newNasHost" class="s-inp" placeholder="192.168.1.20"></div>
             <div><label style="font-size:11px;color:var(--muted);">Tên Share</label><input id="newNasShare" class="s-inp" placeholder="Nas"></div>
             <div><label style="font-size:11px;color:var(--muted);">Thư mục con (tùy chọn)</label><input id="newNasSub" class="s-inp" placeholder="NHAC"></div>
-            <div><label style="font-size:11px;color:var(--muted);">Tài khoản SMB</label><input id="newNasUser" class="s-inp" placeholder="tanbovo"></div>
+            <div><label style="font-size:11px;color:var(--muted);">Tài khoản SMB</label><input id="newNasUser" class="s-inp" placeholder="admin"></div>
             <div><label style="font-size:11px;color:var(--muted);">Mật khẩu SMB</label><input id="newNasPass" type="password" class="s-inp" placeholder="Mật khẩu SMB"></div>
           </div>`;
 
@@ -799,10 +799,10 @@
             <b style="font-size:14.5px;color:#38bdf8;">🔗 2. Kết nối Home Assistant &amp; Loa MPD (để chiếu lên Tivi &amp; chọn loa nhà)</b>
             <div style="font-size:12px;color:var(--muted);">Nhập URL Home Assistant + Long-Lived Access Token để tự động kéo Tivi Sony, Loa BLE, Google Home... vào danh sách thiết bị (chỉ Admin mới thấy).</div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">
-              <div><label style="font-size:11px;color:var(--muted);">URL Home Assistant</label><input id="haUrlInp" class="s-inp" value="${esc(haCfg.url)}" placeholder="http://10.0.1.11:8123"></div>
+              <div><label style="font-size:11px;color:var(--muted);">URL Home Assistant</label><input id="haUrlInp" class="s-inp" value="${esc(haCfg.url)}" placeholder="http://192.168.1.10:8123"></div>
               <div><label style="font-size:11px;color:var(--muted);">Long-Lived Access Token</label><input id="haTokInp" type="password" class="s-inp" placeholder="${haCfg.has_token ? '(đã lưu — dán mới để đổi)' : 'Dán Token từ Hồ sơ HA'}"></div>
-              <div><label style="font-size:11px;color:var(--muted);">IP LAN máy chủ Media</label><input id="haLanIpInp" class="s-inp" value="${esc(haCfg.lan_ip)}" placeholder="10.0.1.13"></div>
-              <div><label style="font-size:11px;color:var(--muted);">MPD Loa 3.5mm Host</label><input id="mpd35HostInp" class="s-inp" value="${esc(haCfg.mpd_35_host)}" placeholder="10.0.1.10"></div>
+              <div><label style="font-size:11px;color:var(--muted);">IP LAN máy chủ Media</label><input id="haLanIpInp" class="s-inp" value="${esc(haCfg.lan_ip)}" placeholder="192.168.1.20"></div>
+              <div><label style="font-size:11px;color:var(--muted);">MPD Loa 3.5mm Host</label><input id="mpd35HostInp" class="s-inp" value="${esc(haCfg.mpd_35_host)}" placeholder="Để trống nếu dùng qua HA"></div>
               <div><label style="font-size:11px;color:var(--muted);">MPD 3.5mm Port</label><input id="mpd35PortInp" type="number" class="s-inp" value="${esc(haCfg.mpd_35_port)}"></div>
               <div><label style="font-size:11px;color:var(--muted);">MPD Loa BLE Host (tùy chọn)</label><input id="mpdBtHostInp" class="s-inp" value="${esc(haCfg.mpd_bt_host)}" placeholder="Để trống nếu dùng qua HA"></div>
               <div><label style="font-size:11px;color:var(--muted);">MPD BLE Port</label><input id="mpdBtPortInp" type="number" class="s-inp" value="${esc(haCfg.mpd_bt_port)}"></div>

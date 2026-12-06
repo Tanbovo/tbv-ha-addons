@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TBV Media v2.0.0 — Unified Media Center
+"""TBV Media v2.0.2 — Unified Media Center
 Runs identically as:
   - Home Assistant Add-on (auto-detected via SUPERVISOR_TOKEN, port 8099, Ingress)
   - Standalone Server on LXC 102 / Linux (port 8097, Nginx auth_request multi-user isolation)
@@ -61,18 +61,18 @@ RADIO_STATIONS = [
 def load_options():
     defaults = {
         "lan_ip": "",
-        "ha_url": "http://10.0.1.11:8123",
+        "ha_url": "",
         "ha_token": "",
-        "mpd_35_host": "10.0.1.10",
+        "mpd_35_host": "",
         "mpd_35_port": 6600,
-        "mpd_bt_host": "d4261985-bluetooth-audio-manager" if IS_HA_ADDON else "",
+        "mpd_bt_host": "",
         "mpd_bt_port": 6600,
         "audio_bitrate": "192k",
         "local_media_dir": "/mnt/Nas" if os.path.isdir("/mnt/Nas") else "",
-        "smb_host": "10.0.1.13" if IS_HA_ADDON else "",
-        "smb_share": "Nas" if IS_HA_ADDON else "",
-        "smb_subfolder": "NHAC" if IS_HA_ADDON else "",
-        "smb_user": "tanbovo" if IS_HA_ADDON else "",
+        "smb_host": "",
+        "smb_share": "",
+        "smb_subfolder": "",
+        "smb_user": "",
         "smb_pass": "",
     }
     try:
@@ -132,10 +132,10 @@ def load_state():
         "hidden_targets": [],
         "sleep_until": 0,
         "ha": {
-            "url": OPTIONS.get("ha_url", "http://10.0.1.11:8123"),
+            "url": OPTIONS.get("ha_url", ""),
             "token": OPTIONS.get("ha_token", ""),
             "lan_ip": OPTIONS.get("lan_ip", ""),
-            "mpd_35_host": OPTIONS.get("mpd_35_host", "10.0.1.10"),
+            "mpd_35_host": OPTIONS.get("mpd_35_host", ""),
             "mpd_35_port": int(OPTIONS.get("mpd_35_port", 6600) or 6600),
             "mpd_bt_host": OPTIONS.get("mpd_bt_host", ""),
             "mpd_bt_port": int(OPTIONS.get("mpd_bt_port", 6600) or 6600),
@@ -155,10 +155,10 @@ def load_state():
     if not isinstance(base.get("ha"), dict):
         base["ha"] = {}
     for k, dv in [
-        ("url", OPTIONS.get("ha_url", "http://10.0.1.11:8123")),
+        ("url", OPTIONS.get("ha_url", "")),
         ("token", OPTIONS.get("ha_token", "")),
         ("lan_ip", OPTIONS.get("lan_ip", "")),
-        ("mpd_35_host", OPTIONS.get("mpd_35_host", "10.0.1.10")),
+        ("mpd_35_host", OPTIONS.get("mpd_35_host", "")),
         ("mpd_35_port", int(OPTIONS.get("mpd_35_port", 6600) or 6600)),
         ("mpd_bt_host", OPTIONS.get("mpd_bt_host", "")),
         ("mpd_bt_port", int(OPTIONS.get("mpd_bt_port", 6600) or 6600)),
@@ -334,7 +334,7 @@ async def detect_lan_ip():
         except Exception:
             pass
     # Standalone Linux/LXC LAN IP detection via UDP route lookup
-    for probe in ("10.0.1.1", "8.8.8.8"):
+    for probe in ("8.8.8.8", "1.1.1.1"):
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             s.connect((probe, 80))
@@ -344,7 +344,7 @@ async def detect_lan_ip():
                 return ip
         except Exception:
             pass
-    return "10.0.1.11" if IS_HA_ADDON else "10.0.1.13"
+    return "127.0.0.1"
 
 
 async def ytdlp_search(query, limit=16):
@@ -601,17 +601,27 @@ def item_stream_url(lan_ip, item, video=False):
     return f"http://{lan_ip}:{PORT}/stream/audio/{vid}.mp3"
 
 
+HA_BLE_ENTITY = ""
+
 def expand_targets(target):
     if target == "mpd_both":
-        return ["mpd_bt", "mpd_35"]
+        cfg = get_ha_cfg()
+        out = []
+        if cfg["mpd_bt_host"]:
+            out.append("mpd_bt")
+        elif HA_BLE_ENTITY:
+            out.append(f"ha:{HA_BLE_ENTITY}")
+        if cfg["mpd_35_host"]:
+            out.append("mpd_35")
+        return out or ["mpd_bt", "mpd_35"]
     return [target] if target else []
 
 
 async def play_item_on_target(target, item, video=False):
     if target == "mpd_both":
+        sub_targets = expand_targets("mpd_both")
         results = await asyncio.gather(
-            play_item_on_target("mpd_bt", item, video=False),
-            play_item_on_target("mpd_35", item, video=False),
+            *(play_item_on_target(st, item, video=False) for st in sub_targets),
             return_exceptions=True
         )
         ok_res = next((r for r in results if isinstance(r, dict) and r.get("ok")), None)
@@ -640,9 +650,9 @@ async def play_item_on_target(target, item, video=False):
 
 async def control_target(target, action, volume=None):
     if target == "mpd_both":
+        sub_targets = expand_targets("mpd_both")
         await asyncio.gather(
-            control_target("mpd_bt", action, volume=volume),
-            control_target("mpd_35", action, volume=volume),
+            *(control_target(st, action, volume=volume) for st in sub_targets),
             return_exceptions=True
         )
         return True
@@ -729,13 +739,15 @@ async def handle_targets(request):
     cfg = get_ha_cfg()
     all_targets = []
     if cfg["mpd_bt_host"]:
-        all_targets.append({"id": "mpd_bt", "name": "🔵 Loa Bluetooth (BT Audio)", "kind": "mpd"})
+        all_targets.append({"id": "mpd_bt", "name": "🔵 Loa Bluetooth (MPD)", "kind": "mpd"})
     if cfg["mpd_35_host"]:
-        all_targets.append({"id": "mpd_35", "name": "🔊 Loa 3.5mm (Dell 7050)", "kind": "mpd"})
+        all_targets.append({"id": "mpd_35", "name": "🔊 Loa 3.5mm (MPD)", "kind": "mpd"})
     if cfg["mpd_bt_host"] and cfg["mpd_35_host"]:
         all_targets.append({"id": "mpd_both", "name": "🎶 Cả 2 loa (BLE + 3.5mm)", "kind": "mpd_group"})
     all_targets.append(browser_target)
 
+    global HA_BLE_ENTITY
+    found_ha_ble = ""
     states = await ha_api("GET", "/states") or []
     for s in states:
         eid = s.get("entity_id", "")
@@ -743,15 +755,20 @@ async def handle_targets(request):
             fname = (s.get("attributes") or {}).get("friendly_name") or eid
             low_e = eid.lower()
             low_f = fname.lower()
-            # Chỉ ẩn thực thể trùng khi loa MPD trực tiếp tương ứng đã được bật
-            if cfg["mpd_35_host"] and any(k in low_e or k in low_f for k in ("music_player_home", "loa_3_5", "loa 3.5")):
+            # Chỉ ẩn thực thể trùng khớp chính xác với loa MPD trực tiếp đã bật
+            if cfg["mpd_35_host"] and any(k in low_e or k in low_f for k in ("loa_3_5", "loa 3.5", "3.5mm")):
                 continue
             if cfg["mpd_bt_host"] and any(k in low_e or k in low_f for k in ("loa_ble", "loa ble", "bluetooth_audio")):
                 continue
+            if not cfg["mpd_bt_host"] and any(k in low_e or k in low_f for k in ("loa_ble", "loa ble", "bluetooth")):
+                found_ha_ble = eid
             short_id = eid.replace("media_player.", "")
-            icon = "🔊" if any(k in low_e or k in low_f for k in ("loa", "speaker", "mpd", "ble", "audio")) else "📺"
+            icon = "🔵" if any(k in low_e or k in low_f for k in ("ble", "bluetooth")) else ("🔊" if any(k in low_e or k in low_f for k in ("loa", "speaker", "mpd", "audio")) else "📺")
             label = f"{icon} {fname} ({short_id})"
             all_targets.append({"id": f"ha:{eid}", "name": label, "kind": "ha"})
+    HA_BLE_ENTITY = found_ha_ble
+    if not cfg["mpd_bt_host"] and HA_BLE_ENTITY and cfg["mpd_35_host"]:
+        all_targets.insert(1, {"id": "mpd_both", "name": "🎶 Cả 2 loa (BLE + 3.5mm)", "kind": "mpd_group"})
 
     hidden = set(STATE.get("hidden_targets") or [])
     visible = [t for t in all_targets if t["id"] not in hidden]
@@ -1784,5 +1801,5 @@ app.router.add_get("/stream/nas.mp3", handle_stream_nas)
 app.router.add_get("/stream/nas-video", handle_stream_nas_video)
 
 if __name__ == "__main__":
-    print(f"[TBV Media v2.0.0] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
+    print(f"[TBV Media v2.0.2] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
     web.run_app(app, host="0.0.0.0", port=PORT)

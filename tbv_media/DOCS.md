@@ -1,4 +1,4 @@
-# TBV Media v2.0.0 — Hướng dẫn sử dụng
+# TBV Media v2.0.2 — Hướng dẫn sử dụng
 
 **TBV Media** là phiên bản hợp nhất chính thức thay thế cho TBV Music, chạy mượt cả dưới dạng **Home Assistant Add-on** lẫn **Server độc lập** (LXC/Linux).
 
