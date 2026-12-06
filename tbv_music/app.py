@@ -252,13 +252,14 @@ def _smb_safe_join(rel_path):
         return base, ""
     return base + "\\" + "\\".join(segs), "/".join(segs)
 
-def _smb_register():
+def _smb_register(reset=False):
     import smbclient
     c = get_effective_smb()
-    try:
-        smbclient.reset_connection_cache()
-    except Exception:
-        pass
+    if reset:
+        try:
+            smbclient.reset_connection_cache()
+        except Exception:
+            pass
     smbclient.register_session(c["host"], username=c["user"] or None, password=c["pass"] or None)
     return smbclient
 
@@ -972,6 +973,7 @@ async def handle_nas_config_post(request):
     }
     STATE["smb"] = new_cfg
     try:
+        await asyncio.to_thread(_smb_register, True)
         data = await asyncio.to_thread(_smb_list_sync, "")
         save_state()
         return web.json_response({
@@ -1015,15 +1017,19 @@ async def handle_stream_nas(request):
     rel = request.query.get("path", "")
     if not rel:
         return web.Response(status=400, text="Missing path")
+    if not rel.lower().endswith(AUDIO_EXTS):
+        return web.Response(status=404, text="Not an audio file")
     try:
-        smbclient = _smb_register()
+        smbclient = _smb_register(reset=False)
         full_path, _ = _smb_safe_join(rel)
     except Exception as e:
+        print(f"[TBV Music] NAS register error: {e}", flush=True)
         return web.Response(status=500, text=str(e))
 
     try:
         fobj = await asyncio.to_thread(lambda: smbclient.open_file(full_path, mode="rb"))
-    except Exception:
+    except Exception as e:
+        print(f"[TBV Music] NAS open error ({rel}): {e}", flush=True)
         return web.Response(status=404, text="NAS file not found")
 
     is_mp3 = rel.lower().endswith(".mp3")
