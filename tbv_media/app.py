@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TBV Media v2.0.3 — Unified Media Center
+"""TBV Media v2.0.5 — Unified Media Center
 Runs identically as:
   - Home Assistant Add-on (auto-detected via SUPERVISOR_TOKEN, port 8099, Ingress)
   - Standalone Server on LXC 102 / Linux (port 8097, Nginx auth_request multi-user isolation)
@@ -41,13 +41,60 @@ VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi")
 MEDIA_EXTS = AUDIO_EXTS + VIDEO_EXTS
 
 FEED_CATEGORIES = {
-    "trending": "nhạc việt thịnh hành mới nhất official mv",
-    "music": "nhạc trẻ việt nam hay nhất official music video",
-    "bolero": "nhạc vàng bolero hay nhất chọn lọc hải ngoại",
-    "remix": "nhạc trẻ remix nonstop vinahouse bass cực mạnh",
-    "entertainment": "giải trí gameshow hài việt nam mới nhất",
-    "news": "tin tức thời sự việt nam hôm nay vtv",
-    "tech": "công nghệ điện tử nhà thông minh việt nam",
+    "trending": [
+        "mv ca nhạc việt nam mới nhất official",
+        "top nhạc việt hot trend mới ra mắt",
+        "nhạc trẻ việt nam triệu view hay nhất",
+        "bảng xếp hạng vpop mới nhất official mv",
+        "live session acoustic nhạc việt hay nhất",
+        "nhạc phim việt nam ost hay nhất official",
+    ],
+    "music": [
+        "nhạc trẻ việt nam hay nhất official music video",
+        "nhạc ballad việt nam nhẹ nhàng sâu lắng",
+        "lofi chill nhạc việt thư giãn dễ ngủ",
+        "nhạc acoustic phòng trà việt nam hay nhất",
+        "nhạc hoa lời việt hay nhất tuyển chọn",
+        "nhạc âu mỹ us uk bất hủ hay nhất",
+    ],
+    "bolero": [
+        "nhạc vàng bolero hay nhất chọn lọc hải ngoại",
+        "liên khúc trữ tình bolero xưa bất hủ",
+        "nhạc vàng tuấn vũ chế linh giao linh hay nhất",
+        "nhạc bolero lệ quyên quang lê như quỳnh",
+        "nhạc quê hương trữ tình miền tây hay nhất",
+        "guitar vô thường hòa tấu bolero không lời",
+    ],
+    "remix": [
+        "nhạc trẻ remix nonstop vinahouse bass cực mạnh",
+        "nhạc sàn dj việt mix mới nhất cực căng",
+        "bolero remix trẻ trung sôi động",
+        "nhạc tiktok remix hot trend mới nhất",
+        "edm việt nam remix chạy bộ lái xe",
+        "nonstop việt mix tuyển chọn hay nhất",
+    ],
+    "entertainment": [
+        "giải trí gameshow hài việt nam mới nhất",
+        "ẩm thực đường phố review món ngon việt nam",
+        "du lịch khám phá thiên nhiên việt nam vlog",
+        "hài kịch sân khấu việt nam cười bể bụng",
+        "thử thách sinh tồn khám phá hay nhất",
+        "phim ngắn hài hước gia đình việt nam",
+    ],
+    "news": [
+        "tin tức thời sự việt nam hôm nay vtv",
+        "bản tin kinh tế tài chính việt nam mới nhất",
+        "tin tức thế giới quốc tế nóng nhất hôm nay",
+        "thời sự 24h chuyển động vtv mới nhất",
+        "bản tin thể thao bóng đá việt nam hôm nay",
+    ],
+    "tech": [
+        "công nghệ điện tử nhà thông minh việt nam",
+        "đánh giá điện thoại laptop công nghệ mới nhất",
+        "diy điện tử chế tạo năng lượng mặt trời",
+        "xe ô tô điện đánh giá xe mới nhất việt nam",
+        "thủ thuật máy tính mạng homelab công nghệ",
+    ],
 }
 
 RADIO_STATIONS = [
@@ -935,11 +982,25 @@ async def handle_search(request):
 
 async def handle_feed(request):
     cat = request.query.get("cat", "trending").strip().lower()
-    limit = int(request.query.get("limit", "12") or 12)
-    q = FEED_CATEGORIES.get(cat, FEED_CATEGORIES["trending"])
+    page = max(0, int(request.query.get("page", "0") or 0))
+    seed = int(request.query.get("seed", "0") or 0)
+    limit = max(8, min(24, int(request.query.get("limit", "12") or 12)))
+    pool = FEED_CATEGORIES.get(cat, FEED_CATEGORIES["trending"])
+    if isinstance(pool, str):
+        pool = [pool]
+    idx = (seed + page) % len(pool)
+    q = pool[idx]
+    # Add variety suffix after cycling through the whole pool once
+    cycle = page // len(pool)
+    if cycle > 0:
+        suffixes = ["tuyển chọn", "mới", "hay", "live", "full"]
+        q = f"{q} {suffixes[(cycle - 1) % len(suffixes)]}"
     try:
-        items = await ytdlp_search(q, limit=limit)
-        return web.json_response({"success": True, "cat": cat, "items": items})
+        items = list(await ytdlp_search(q, limit=limit))
+        rng = random.Random(seed * 97 + page * 31 + idx)
+        rng.shuffle(items)
+        has_more = page < (len(pool) * 2 - 1)
+        return web.json_response({"success": True, "cat": cat, "page": page, "has_more": has_more, "items": items})
     except Exception as e:
         return web.json_response({"success": False, "message": str(e)}, status=500)
 
@@ -1871,5 +1932,5 @@ app.router.add_get("/stream/nas.mp3", handle_stream_nas)
 app.router.add_get("/stream/nas-video", handle_stream_nas_video)
 
 if __name__ == "__main__":
-    print(f"[TBV Media v2.0.3] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
+    print(f"[TBV Media v2.0.5] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
     web.run_app(app, host="0.0.0.0", port=PORT)
