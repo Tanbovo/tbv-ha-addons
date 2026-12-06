@@ -1,0 +1,47 @@
+name: "TBV Media"
+version: "2.0.0"
+slug: "tbv_media"
+description: "Trung tâm giải trí hợp nhất: YouTube không quảng cáo, nhiều nguồn NAS (SMB & cục bộ — Nhạc & Phim), Radio VOV, phát loa Bluetooth, 3.5mm và chiếu lên Tivi"
+url: "https://github.com/Tanbovo/tbv-ha-addons"
+arch:
+  - amd64
+  - aarch64
+startup: services
+boot: auto
+init: false
+ingress: true
+ingress_port: 8099
+panel_icon: "mdi:play-box-multiple"
+panel_title: "TBV Media"
+homeassistant_api: true
+hassio_api: true
+map:
+  - media:ro
+ports:
+  8099/tcp: 8099
+ports_description:
+  8099/tcp: "TBV Media Audio/Video Stream Relay"
+options:
+  lan_ip: ""
+  mpd_35_host: "10.0.1.10"
+  mpd_35_port: 6600
+  mpd_bt_host: "d4261985-bluetooth-audio-manager"
+  mpd_bt_port: 6600
+  audio_bitrate: "192k"
+  smb_host: ""
+  smb_share: ""
+  smb_subfolder: ""
+  smb_user: ""
+  smb_pass: ""
+schema:
+  lan_ip: str?
+  mpd_35_host: str?
+  mpd_35_port: int?
+  mpd_bt_host: str?
+  mpd_bt_port: int?
+  audio_bitrate: str?
+  smb_host: str?
+  smb_share: str?
+  smb_subfolder: str?
+  smb_user: str?
+  smb_pass: password?
