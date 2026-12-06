@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TBV Media v2.0.5 — Unified Media Center
+"""TBV Media v2.0.6 — Unified Media Center
 Runs identically as:
   - Home Assistant Add-on (auto-detected via SUPERVISOR_TOKEN, port 8099, Ingress)
   - Standalone Server on LXC 102 / Linux (port 8097, Nginx auth_request multi-user isolation)
@@ -8,6 +8,7 @@ import asyncio
 import json
 import mimetypes
 import os
+import random
 import re
 import shutil
 import socket
@@ -1932,5 +1933,5 @@ app.router.add_get("/stream/nas.mp3", handle_stream_nas)
 app.router.add_get("/stream/nas-video", handle_stream_nas_video)
 
 if __name__ == "__main__":
-    print(f"[TBV Media v2.0.5] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
+    print(f"[TBV Media v2.0.6] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
     web.run_app(app, host="0.0.0.0", port=PORT)

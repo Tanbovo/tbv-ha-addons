@@ -675,6 +675,10 @@
       try {
         const res = await fetch(`./api/feed?cat=${encodeURIComponent(cat)}&page=0&seed=${feedSeed}&limit=${limit}`);
         const data = await res.json();
+        if (!data.success) {
+          document.getElementById('contentArea').innerHTML = `<div class="empty" style="color:#fb7185;">⚠️ ${esc(data.message || 'Lỗi tải YouTube')}</div>`;
+          return;
+        }
         const incoming = data.items || [];
         feedHasMore = data.has_more !== false;
         for (const it of incoming) {
