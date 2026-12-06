@@ -236,7 +236,7 @@
         <button class="cbtn" onclick="ctrl('stop')" style="color:#fb7185;" title="Dừng">⏹</button>
         <div class="vol-box">
           <span>🔊</span>
-          <input type="range" id="volRange" min="0" max="100" value="85" onchange="setVol(this.value)">
+          <input type="range" id="volRange" min="0" max="100" value="85" oninput="document.getElementById('volLabel').textContent=this.value+'%';volLockUntil=Date.now()+6000;" onchange="setVol(this.value)">
           <span id="volLabel">85%</span>
         </div>
       </div>
@@ -599,7 +599,7 @@
           badge.textContent = isPlaying ? 'ĐANG PHÁT' : (data.mpd_state === 'pause' ? 'ĐÃ TẠM DỪNG' : 'SẴN SÀNG');
           vinyl.classList.toggle('spin', isPlaying);
         }
-        if (document.getElementById('targetSel').value !== 'browser' && typeof data.volume === 'number') {
+        if (document.getElementById('targetSel').value !== 'browser' && typeof data.volume === 'number' && Date.now() > volLockUntil) {
           document.getElementById('volRange').value = data.volume;
           document.getElementById('volLabel').textContent = data.volume + '%';
         }
@@ -947,7 +947,9 @@
       toast('🔊 Đã chuyển thiết bị phát');
     }
 
+    let volLockUntil = 0;
     async function setVol(v) {
+      volLockUntil = Date.now() + 6000;
       document.getElementById('volLabel').textContent = v + '%';
       if (document.getElementById('targetSel').value === 'browser') {
         browserAudio.volume = Math.max(0, Math.min(1, Number(v) / 100));
@@ -979,7 +981,13 @@
       await loadNasSources();
       await loadState();
       loadCategory('trending', 12);
-      setInterval(loadState, 4000);
+      setInterval(loadState, 3000);
+      setInterval(() => {
+        if (document.getElementById('targetSel').value !== 'browser' && appState.mpd_state === 'play' && appState.current && appState.current.type !== 'radio') {
+          appState.elapsed = Number(appState.elapsed || 0) + 1;
+          renderProgress();
+        }
+      }, 1000);
     })();
   </script>
 </body>

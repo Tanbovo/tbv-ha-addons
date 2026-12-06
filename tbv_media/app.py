@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TBV Media v2.0.2 — Unified Media Center
+"""TBV Media v2.0.3 — Unified Media Center
 Runs identically as:
   - Home Assistant Add-on (auto-detected via SUPERVISOR_TOKEN, port 8099, Ingress)
   - Standalone Server on LXC 102 / Linux (port 8097, Nginx auth_request multi-user isolation)
@@ -12,6 +12,7 @@ import re
 import shutil
 import socket
 import time
+from datetime import datetime, timezone
 import urllib.parse
 import uuid
 from aiohttp import web, ClientSession, ClientTimeout
@@ -602,6 +603,55 @@ def item_stream_url(lan_ip, item, video=False):
 
 
 HA_BLE_ENTITY = ""
+PLAY_META = {"started_at": 0.0, "paused_at": 0.0, "paused_total": 0.0, "last_vol": 85}
+
+
+async def get_ha_player_status(entity_id):
+    st = await ha_api("GET", f"/states/{entity_id}")
+    if not isinstance(st, dict):
+        return {"state": "offline"}
+    raw_state = str(st.get("state") or "").lower()
+    attrs = st.get("attributes") or {}
+    if raw_state == "playing":
+        mapped = "play"
+    elif raw_state == "paused":
+        mapped = "pause"
+    elif raw_state in ("idle", "off", "standby"):
+        mapped = "stop"
+    else:
+        mapped = raw_state
+
+    # Real volume_level from HA (0.0..1.0 -> 0..100)
+    vol = PLAY_META.get("last_vol", 85)
+    if attrs.get("volume_level") is not None:
+        try:
+            vol = max(0, min(100, int(round(float(attrs["volume_level"]) * 100))))
+            PLAY_META["last_vol"] = vol
+        except Exception:
+            pass
+
+    # Real elapsed seconds from HA media_position + media_position_updated_at (fallback to local timer)
+    elapsed = 0.0
+    if attrs.get("media_position") is not None:
+        try:
+            pos = float(attrs["media_position"])
+            if mapped == "play" and attrs.get("media_position_updated_at"):
+                upd = datetime.fromisoformat(str(attrs["media_position_updated_at"]).replace("Z", "+00:00"))
+                pos += max(0.0, (datetime.now(timezone.utc) - upd).total_seconds())
+            elapsed = max(0.0, pos)
+        except Exception:
+            elapsed = 0.0
+    elif mapped in ("play", "pause") and PLAY_META.get("started_at", 0) > 0:
+        ref = PLAY_META["paused_at"] if (mapped == "pause" and PLAY_META.get("paused_at", 0) > 0) else time.time()
+        elapsed = max(0.0, ref - PLAY_META["started_at"] - PLAY_META.get("paused_total", 0.0))
+
+    dur = 0
+    if attrs.get("media_duration") is not None:
+        try:
+            dur = int(float(attrs["media_duration"]))
+        except Exception:
+            dur = 0
+    return {"state": mapped, "volume": vol, "elapsed": elapsed, "duration": dur}
 
 def expand_targets(target):
     if target == "mpd_both":
@@ -639,6 +689,9 @@ async def play_item_on_target(target, item, video=False):
     if target.startswith("ha:"):
         entity_id = target[3:]
         mtype = "video/mp4" if (video or item.get("media") == "video") else "audio/mpeg"
+        PLAY_META["started_at"] = time.time()
+        PLAY_META["paused_at"] = 0.0
+        PLAY_META["paused_total"] = 0.0
         await ha_api("POST", "/services/media_player/play_media", {
             "entity_id": entity_id,
             "media_content_id": stream_url,
@@ -672,13 +725,22 @@ async def control_target(target, action, volume=None):
     if target.startswith("ha:"):
         entity_id = target[3:]
         if action == "pause":
+            PLAY_META["paused_at"] = time.time()
             await ha_api("POST", "/services/media_player/media_pause", {"entity_id": entity_id})
         elif action == "resume":
+            if PLAY_META.get("paused_at", 0) > 0:
+                PLAY_META["paused_total"] += max(0.0, time.time() - PLAY_META["paused_at"])
+                PLAY_META["paused_at"] = 0.0
             await ha_api("POST", "/services/media_player/media_play", {"entity_id": entity_id})
         elif action == "stop":
+            PLAY_META["started_at"] = 0.0
+            PLAY_META["paused_at"] = 0.0
+            PLAY_META["paused_total"] = 0.0
             await ha_api("POST", "/services/media_player/media_stop", {"entity_id": entity_id})
         elif action == "volume" and volume is not None:
-            v = max(0.0, min(1.0, float(volume) / 100.0))
+            v_int = max(0, min(100, int(volume)))
+            PLAY_META["last_vol"] = v_int
+            v = v_int / 100.0
             await ha_api("POST", "/services/media_player/volume_set", {"entity_id": entity_id, "volume_level": v})
         return True
     return True
@@ -699,17 +761,23 @@ async def background_loop():
             target = STATE.get("selected_target", "browser")
             mpd = get_mpd_endpoint("mpd_35" if target == "mpd_both" else target)
             cur_item = STATE.get("current")
-            if mpd and cur_item and cur_item.get("type") != "radio":
-                st = await mpd_command(mpd[0], mpd[1], ["status"])
-                cur_mpd_state = st.get("state")
-                if last_state == "play" and cur_mpd_state == "stop" and STATE["queue"]:
-                    nxt = STATE["queue"].pop(0)
-                    STATE["current"] = nxt
-                    save_state()
-                    await play_item_on_target(target, nxt, video=False)
-                    last_state = "play"
-                    continue
-                last_state = cur_mpd_state
+            if cur_item and cur_item.get("type") != "radio":
+                cur_mpd_state = None
+                if mpd:
+                    st = await mpd_command(mpd[0], mpd[1], ["status"])
+                    cur_mpd_state = st.get("state")
+                elif target.startswith("ha:"):
+                    st = await get_ha_player_status(target[3:])
+                    cur_mpd_state = st.get("state")
+                if cur_mpd_state is not None:
+                    if last_state == "play" and cur_mpd_state == "stop" and STATE["queue"]:
+                        nxt = STATE["queue"].pop(0)
+                        STATE["current"] = nxt
+                        save_state()
+                        await play_item_on_target(target, nxt, video=False)
+                        last_state = "play"
+                        continue
+                    last_state = cur_mpd_state
         except Exception:
             pass
 
@@ -892,6 +960,8 @@ async def handle_state(request):
                 mpd_info = await mpd_command(mpd[0], mpd[1], ["status"])
             except Exception:
                 mpd_info = {"state": "offline"}
+        elif target.startswith("ha:"):
+            mpd_info = await get_ha_player_status(target[3:])
     return web.json_response({
         "success": True,
         "is_admin": is_admin,
@@ -1801,5 +1871,5 @@ app.router.add_get("/stream/nas.mp3", handle_stream_nas)
 app.router.add_get("/stream/nas-video", handle_stream_nas_video)
 
 if __name__ == "__main__":
-    print(f"[TBV Media v2.0.2] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
+    print(f"[TBV Media v2.0.3] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
     web.run_app(app, host="0.0.0.0", port=PORT)
