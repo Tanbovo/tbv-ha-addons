@@ -4,6 +4,39 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>TBV Media</title>
+  <script>
+    (function () {
+      const KEY = 'tbv_theme';
+      const mql = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+      function norm(v) { return (v === 'light' || v === 'dark' || v === 'auto') ? v : 'dark'; }
+      function get() { try { return norm(localStorage.getItem(KEY)); } catch (_) { return 'dark'; } }
+      function resolve(m) { return m === 'light' ? 'light' : (m === 'auto' ? (mql && mql.matches ? 'light' : 'dark') : 'dark'); }
+      function apply(m) {
+        const mode = norm(m);
+        const res = resolve(mode);
+        document.documentElement.setAttribute('data-theme', res);
+        document.documentElement.setAttribute('data-theme-mode', mode);
+        document.documentElement.style.colorScheme = res;
+        document.querySelectorAll('[data-media-theme-btn]').forEach(b => {
+          b.classList.toggle('primary', b.getAttribute('data-media-theme-btn') === mode);
+        });
+        return res;
+      }
+      function set(m) {
+        const mode = norm(m);
+        try { localStorage.setItem(KEY, mode); } catch (_) {}
+        return apply(mode);
+      }
+      window.TBVMediaTheme = { get, set, apply };
+      apply(get());
+      window.addEventListener('storage', (e) => { if (e.key === KEY) apply(get()); });
+      if (mql) {
+        const onChange = () => { if (get() === 'auto') apply('auto'); };
+        if (mql.addEventListener) mql.addEventListener('change', onChange);
+        else if (mql.addListener) mql.addListener(onChange);
+      }
+    })();
+  </script>
   <style>
     :root {
       --bg: #080c14;
@@ -215,6 +248,110 @@
     .src-pill.active { background:rgba(56,189,248,0.18); border-color:#38bdf8; color:#38bdf8; font-weight:700; }
     .s-inp { width:100%; margin-top:3px; padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:#fff; font-size:13px; box-sizing:border-box; }
     .src-item { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border-radius:10px; background:var(--bg); border:1px solid var(--border); }
+    .hero-tech { display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:700; color:#38bdf8; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.3); border-radius:6px; padding:2px 8px; margin-top:4px; width:fit-content; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .nas-toolbar { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+    .nas-select { flex:0 0 auto; max-width:142px; padding:8px 10px; border-radius:10px; border:1px solid var(--border); background:var(--surface); color:#f8fafc; font-size:12.5px; font-weight:700; outline:none; cursor:pointer; }
+    .nas-search-wrap { flex:1; min-width:0; display:flex; align-items:center; gap:6px; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:0 10px; }
+    .nas-search-wrap:focus-within { border-color:#38bdf8; }
+    .nas-search-wrap input { flex:1; min-width:0; background:transparent; border:none; color:#fff; font-size:13px; padding:8px 0; outline:none; }
+    .nas-clear-btn { background:none; border:none; color:var(--muted); font-size:14px; cursor:pointer; padding:2px 4px; display:none; }
+
+    /* Auto Light Mode (synced with TBV Smart tbv_theme) */
+    [data-theme="light"] {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface2: #e2e8f0;
+      --card: #ffffff;
+      --border: rgba(15, 23, 42, 0.12);
+      --accent: #e11d48;
+      --cyan: #0284c7;
+      --text: #0f172a;
+      --muted: #475569;
+    }
+    [data-theme="light"] body {
+      background: radial-gradient(circle at top right, rgba(225,29,72,0.08), transparent 38%), var(--bg);
+      color: var(--text);
+    }
+    [data-theme="light"] .topbar {
+      background: rgba(255, 255, 255, 0.92);
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+    }
+    [data-theme="light"] .brand-icon { color: #fff; }
+    [data-theme="light"] .home-btn {
+      background: #f8fafc; color: #0f172a; border-color: rgba(15,23,42,0.16);
+    }
+    [data-theme="light"] .home-btn:hover { background: rgba(2,132,199,0.12); border-color: #0284c7; }
+    [data-theme="light"] .target-select,
+    [data-theme="light"] .nas-select {
+      background: #ffffff; color: #0f172a; border-color: rgba(15,23,42,0.16);
+    }
+    [data-theme="light"] .hero {
+      background: linear-gradient(135deg, rgba(225,29,72,0.10), rgba(255,255,255,0.98) 55%, rgba(2,132,199,0.09));
+      border-color: rgba(225,29,72,0.22);
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+    }
+    [data-theme="light"] .hero-badge { color: #e11d48; }
+    [data-theme="light"] .hero-title { color: #0f172a; }
+    [data-theme="light"] .hero-tech {
+      color: #0369a1; background: rgba(2,132,199,0.10); border-color: rgba(2,132,199,0.28);
+    }
+    [data-theme="light"] #timeElapsed { color: #0284c7 !important; }
+    [data-theme="light"] #timeTotal { color: #475569 !important; }
+    [data-theme="light"] #timeBarWrap { background: rgba(15,23,42,0.12) !important; }
+    [data-theme="light"] .cbtn {
+      background: #ffffff; color: #0f172a; border-color: rgba(15,23,42,0.16);
+      box-shadow: 0 2px 6px rgba(15,23,42,0.06);
+    }
+    [data-theme="light"] .cbtn:hover { background: #f1f5f9; }
+    [data-theme="light"] .cbtn.play {
+      background: var(--accent); color: #ffffff; border-color: var(--accent);
+    }
+    [data-theme="light"] .vol-box #volLabel { color: #0f172a; }
+    [data-theme="light"] .search-row input,
+    [data-theme="light"] .nas-search-wrap,
+    [data-theme="light"] .nas-search-wrap input,
+    [data-theme="light"] .s-inp {
+      background: #ffffff; color: #0f172a;
+    }
+    [data-theme="light"] .cat-pill { background: #ffffff; color: #334155; }
+    [data-theme="light"] .cat-pill.active { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+    [data-theme="light"] .vcard,
+    [data-theme="light"] .qrow,
+    [data-theme="light"] .src-item {
+      background: #ffffff; box-shadow: 0 2px 8px rgba(15,23,42,0.04);
+    }
+    [data-theme="light"] .vtitle { color: #0f172a; }
+    [data-theme="light"] .abtn { background: #f1f5f9; color: #0f172a; border-color: rgba(15,23,42,0.14); }
+    [data-theme="light"] .abtn.primary { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+    [data-theme="light"] .nas-crumb {
+      background: #ffffff; color: #334155; border-color: rgba(15,23,42,0.12);
+    }
+    [data-theme="light"] .load-more-btn { background: #ffffff; color: #0f172a; border-color: rgba(15,23,42,0.18); }
+    [data-theme="light"] .bnav {
+      background: rgba(255, 255, 255, 0.96);
+      border-top-color: rgba(15, 23, 42, 0.12);
+    }
+    [data-theme="light"] .bnav button { color: #475569; }
+    [data-theme="light"] .bnav button.active { color: var(--accent); }
+    [data-theme="light"] .modal-box { background: #ffffff; border-color: rgba(15,23,42,0.15); color: #0f172a; }
+    [data-theme="light"] .toast { background: #0f172a; color: #ffffff; }
+    .s-acc { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+    .s-acc summary {
+      list-style: none; cursor: pointer; padding: 14px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      font-size: 14px; font-weight: 800; color: var(--cyan); user-select: none;
+    }
+    .s-acc summary::-webkit-details-marker { display: none; }
+    .s-acc summary .chev { transition: transform 0.2s; font-size: 12px; color: var(--muted); flex-shrink: 0; }
+    .s-acc[open] summary .chev { transform: rotate(180deg); }
+    .s-acc-body { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; }
+    .sleep-pill { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: rgba(56,189,248,0.14); color: var(--cyan); border: 1px solid rgba(56,189,248,0.3); }
+    .sleep-pill.active { background: rgba(255,45,85,0.16); color: #fb7185; border-color: rgba(255,45,85,0.4); }
+    .view-seg { display: inline-flex; gap: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 3px; }
+    .view-seg button { border: none; background: transparent; color: var(--muted); font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 7px; cursor: pointer; }
+    .view-seg button.active { background: var(--accent); color: #fff; }
+    [data-theme="light"] .s-acc { background: #ffffff; box-shadow: 0 2px 8px rgba(15,23,42,0.04); }
+    [data-theme="light"] .sleep-pill.active { color: #e11d48; }
   </style>
 </head>
 <body>
@@ -227,30 +364,29 @@
   </div>
 
   <div class="wrap">
-    <div class="hero">
-      <div class="vinyl" id="heroVinyl"><span style="font-size:22px;">🎵</span></div>
+    <div class="hero" style="padding:12px 14px;gap:10px;">
+      <div class="vinyl" id="heroVinyl" style="width:58px;height:58px;"><span style="font-size:20px;">🎵</span></div>
       <div class="hero-meta">
         <div class="hero-badge" id="heroStatus">SẴN SÀNG PHÁT</div>
-        <div class="hero-title" id="nowTitle">Chọn video, phim hoặc bài hát bên dưới</div>
+        <div class="hero-title" id="nowTitle" style="font-size:15px;">Chọn video, phim hoặc bài hát bên dưới</div>
+        <div class="hero-tech" id="nowTech" style="display:none;"></div>
         <div class="hero-sub" id="nowSub">YouTube không quảng cáo • Kho NAS &amp; Google Drive • Radio VOV</div>
-        <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
-          <span id="timeElapsed" style="font-size:11px;font-family:monospace;color:#38bdf8;min-width:42px;">0:00</span>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:6px;">
+          <span id="timeElapsed" style="font-size:11px;font-family:monospace;color:#38bdf8;min-width:38px;">0:00</span>
           <div id="timeBarWrap" onclick="seekBrowser(event)" style="flex:1;height:6px;background:rgba(255,255,255,0.12);border-radius:99px;overflow:hidden;cursor:pointer;">
             <div id="timeBar" style="height:100%;width:0%;background:linear-gradient(90deg,#ff2d55,#38bdf8);transition:width 0.3s linear;"></div>
           </div>
-          <span id="timeTotal" style="font-size:11px;font-family:monospace;color:#94a3b8;min-width:42px;text-align:right;">0:00</span>
+          <span id="timeTotal" style="font-size:11px;font-family:monospace;color:#94a3b8;min-width:38px;text-align:right;">0:00</span>
         </div>
       </div>
-      <div class="hero-ctrls">
-        <button class="cbtn" onclick="ctrl('prev')" title="Bài trước">⏮</button>
-        <button class="cbtn play" onclick="ctrl('resume')" title="Phát">▶</button>
-        <button class="cbtn" onclick="ctrl('pause')" title="Tạm dừng">⏸</button>
-        <button class="cbtn" onclick="ctrl('next')" title="Bài tiếp">⏭</button>
-        <button class="cbtn" onclick="ctrl('stop')" style="color:#fb7185;" title="Dừng">⏹</button>
-        <div class="vol-box">
-          <span>🔊</span>
+      <div class="hero-ctrls" style="flex-wrap:nowrap;gap:6px;margin-top:2px;">
+        <button class="cbtn" style="width:34px;height:34px;flex-shrink:0;" onclick="ctrl('prev')" title="Bài trước">⏮</button>
+        <button class="cbtn play" id="playToggleBtn" style="width:40px;height:40px;flex-shrink:0;" onclick="togglePlayState()" title="Phát / Tạm dừng">▶</button>
+        <button class="cbtn" style="width:34px;height:34px;flex-shrink:0;" onclick="ctrl('next')" title="Bài tiếp">⏭</button>
+        <div class="vol-box" style="flex:1;min-width:95px;margin-top:0;padding:0 0 0 4px;gap:6px;">
+          <span style="font-size:13px;">🔊</span>
           <input type="range" id="volRange" min="0" max="100" value="85" oninput="document.getElementById('volLabel').textContent=this.value+'%';volLockUntil=Date.now()+6000;" onchange="setVol(this.value)">
-          <span id="volLabel">85%</span>
+          <span id="volLabel" style="min-width:34px;">85%</span>
         </div>
       </div>
       <audio id="browserAudio" controls style="display:none; width:100%; margin-top:4px;"></audio>
@@ -613,10 +749,14 @@
         if (cur) {
           document.getElementById('nowTitle').textContent = cur.title || 'Đang phát';
           document.getElementById('nowSub').textContent = cur.channel || 'TBV Media';
-          vinyl.innerHTML = cur.thumb ? `<img src="${esc(cur.thumb)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">` : '<span style="font-size:22px;">🎵</span>';
+          vinyl.innerHTML = cur.thumb ? `<img src="${esc(cur.thumb)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">` : '<span style="font-size:20px;">🎵</span>';
           const isPlaying = (document.getElementById('targetSel').value === 'browser') ? (!browserAudio.paused && !!browserAudio.src) : (data.mpd_state === 'play');
+          heroIsPlaying = isPlaying;
+          const pbtn = document.getElementById('playToggleBtn');
+          if (pbtn) pbtn.textContent = isPlaying ? '⏸' : '▶';
           badge.textContent = isPlaying ? 'ĐANG PHÁT' : (data.mpd_state === 'pause' ? 'ĐÃ TẠM DỪNG' : 'SẴN SÀNG');
           vinyl.classList.toggle('spin', isPlaying);
+          updateTechBadge(cur);
         }
         if (document.getElementById('targetSel').value !== 'browser' && typeof data.volume === 'number' && Date.now() > volLockUntil) {
           document.getElementById('volRange').value = data.volume;
@@ -805,6 +945,255 @@
       }).join('') + '</div>';
     }
 
+    let heroIsPlaying = false;
+    const probeCache = {};
+    let lastProbeKey = '';
+    let nasSearchQuery = '';
+    let nasSearchResults = null;
+    let nasSearchLoading = false;
+    let nasSearchTimer = null;
+
+    function togglePlayState() {
+      const pbtn = document.getElementById('playToggleBtn');
+      if (heroIsPlaying) {
+        heroIsPlaying = false;
+        if (pbtn) pbtn.textContent = '▶';
+        ctrl('pause');
+      } else {
+        heroIsPlaying = true;
+        if (pbtn) pbtn.textContent = '⏸';
+        ctrl('resume');
+      }
+    }
+
+    async function updateTechBadge(cur) {
+      const el = document.getElementById('nowTech');
+      if (!el || !cur) return;
+      if (cur.type === 'radio') {
+        el.textContent = '📻 VOV Live · MP3 · Stereo';
+        el.style.display = 'inline-flex';
+        return;
+      }
+      if (cur.type !== 'nas' || !cur.id) {
+        el.textContent = '🎧 YouTube Audio · MP3 · 192 kbps · 44.1 kHz · Stereo';
+        el.style.display = 'inline-flex';
+        return;
+      }
+      const key = `${cur.src || activeNasSrc}|${cur.id}`;
+      if (probeCache[key]) {
+        const info = probeCache[key];
+        if (info.summary) { el.textContent = '🎧 ' + info.summary; el.style.display = 'inline-flex'; }
+        else { el.style.display = 'none'; }
+        if ((!cur.duration || cur.duration <= 0) && info.duration > 0) {
+          cur.duration = info.duration;
+          renderProgress();
+        }
+        return;
+      }
+      if (lastProbeKey === key) return;
+      lastProbeKey = key;
+      try {
+        const res = await fetch(`./api/nas/probe?src=${encodeURIComponent(cur.src || activeNasSrc)}&path=${encodeURIComponent(cur.id)}`);
+        const data = await res.json();
+        if (data.success && data.info) {
+          probeCache[key] = data.info;
+          if (appState.current && `${appState.current.src || activeNasSrc}|${appState.current.id}` === key) {
+            if (data.info.summary) { el.textContent = '🎧 ' + data.info.summary; el.style.display = 'inline-flex'; }
+            else { el.style.display = 'none'; }
+            if ((!appState.current.duration || appState.current.duration <= 0) && data.info.duration > 0) {
+              appState.current.duration = data.info.duration;
+              renderProgress();
+            }
+          }
+        }
+      } catch (e) {}
+    }
+
+    function onNasSourceSelect(srcId) {
+      nasSearchResults = null;
+      loadNas('', srcId);
+      if (nasSearchQuery.trim()) runNasSearch(nasSearchQuery.trim());
+    }
+
+    function onNasSearchInput(val) {
+      nasSearchQuery = val;
+      const clr = document.getElementById('nasClearBtn');
+      if (clr) clr.style.display = val ? 'inline-block' : 'none';
+      clearTimeout(nasSearchTimer);
+      const q = val.trim();
+      if (!q) {
+        nasSearchResults = null;
+        nasSearchLoading = false;
+        renderNasBody();
+        return;
+      }
+      nasSearchTimer = setTimeout(() => runNasSearch(q), 280);
+    }
+
+    function clearNasSearch() {
+      const inp = document.getElementById('nasSearchInp');
+      if (inp) { inp.value = ''; inp.focus(); }
+      onNasSearchInput('');
+    }
+
+    async function runNasSearch(q) {
+      if (!activeNasSrc) return;
+      nasSearchLoading = true;
+      renderNasBody();
+      try {
+        const res = await fetch(`./api/nas/search?src=${encodeURIComponent(activeNasSrc)}&q=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        if (nasSearchQuery.trim() === q) {
+          nasSearchResults = data.success ? data : { folders: [], tracks: [], videos: [], total: 0 };
+        }
+      } catch (e) {
+        nasSearchResults = { folders: [], tracks: [], videos: [], total: 0 };
+      } finally {
+        nasSearchLoading = false;
+        renderNasBody();
+      }
+    }
+
+    function renderNasBody() {
+      const bodyEl = document.getElementById('nasBodyArea');
+      const actEl = document.getElementById('nasHeadActions');
+      const crumbEl = document.getElementById('nasCrumbArea');
+      if (!bodyEl) return;
+
+      const q = nasSearchQuery.trim();
+      if (q) {
+        if (actEl) actEl.innerHTML = '';
+        if (crumbEl) crumbEl.innerHTML = `<div class="nas-crumb">🔍 Kết quả tìm kiếm cho "<b>${esc(q)}</b>"</div>`;
+        if (nasSearchLoading) {
+          bodyEl.innerHTML = '<div class="empty">⏳ Đang tìm trong toàn bộ kho NAS...</div>';
+          return;
+        }
+        const d = nasSearchResults || { folders: [], tracks: [], videos: [] };
+        bodyEl.innerHTML = buildNasRowsHtml(d, 'Không tìm thấy bài hát, phim hoặc thư mục nào khớp.');
+        return;
+      }
+
+      const parentPath = nasPath.includes('/') ? nasPath.slice(0, nasPath.lastIndexOf('/')) : '';
+      const backBtn = nasPath ? `<button class="abtn" style="flex:0 0 auto;padding:6px 10px;" onclick="loadNas('${esc(parentPath)}')">⬅ Lùi</button>` : '';
+      const playAllBtn = (nasData.tracks && nasData.tracks.length) ? `<button class="abtn primary" style="flex:0 0 auto;padding:6px 10px;" onclick="playNasFolder()">▶ Phát hết (${nasData.tracks.length})</button>` : '';
+      if (actEl) actEl.innerHTML = backBtn + playAllBtn;
+      if (crumbEl) crumbEl.innerHTML = nasPath ? `<div class="nas-crumb">📁 ${esc(nasPath.split('/').join(' / '))}</div>` : '';
+      bodyEl.innerHTML = buildNasRowsHtml(nasData, 'Thư mục này chưa có file nhạc hoặc phim.');
+    }
+
+    let favViewMode = (function(){ try { return localStorage.getItem('tbv_fav_view') || 'list'; } catch(_) { return 'list'; } })();
+    let activeSleepMins = 0;
+    const settingsAccOpen = { nas: false, ha: false, dev: false, ytdlp: false };
+
+    function setFavViewMode(mode) {
+      favViewMode = (mode === 'grid') ? 'grid' : 'list';
+      try { localStorage.setItem('tbv_fav_view', favViewMode); } catch (_) {}
+      renderTab();
+    }
+
+    function updateSleepBadge() {
+      const el = document.getElementById('sleepStatusPill');
+      if (!el) return;
+      const until = Number(appState.sleep_until || 0);
+      const rem = Math.max(0, Math.floor(until - Date.now() / 1000));
+      if (until > 0 && rem > 0) {
+        const m = Math.floor(rem / 60);
+        const s = rem % 60;
+        el.textContent = `⏳ Còn ${m}:${String(s).padStart(2, '0')}`;
+        el.classList.add('active');
+      } else {
+        el.textContent = 'Đang tắt';
+        el.classList.remove('active');
+        if (until > 0 && rem <= 0) activeSleepMins = 0;
+      }
+    }
+
+    function renderFavTab(items) {
+      const toggleHtml = `
+        <div class="view-seg">
+          <button class="${favViewMode === 'list' ? 'active' : ''}" onclick="setFavViewMode('list')" title="Dạng danh sách">☰ Danh sách</button>
+          <button class="${favViewMode === 'grid' ? 'active' : ''}" onclick="setFavViewMode('grid')" title="Dạng lưới">⊞ Lưới</button>
+        </div>`;
+      const header = `<div class="sec-head" style="gap:8px;flex-wrap:wrap;"><h2>❤️ Yêu thích (${items.length})</h2>${toggleHtml}</div>`;
+      if (!items.length) return header + '<div class="empty">Chưa có bài hát hay video yêu thích nào. Bấm nút 🤍 trên YouTube hoặc Kho NAS để lưu lại nhé!</div>';
+
+      if (favViewMode === 'list') {
+        const rows = items.map(it => {
+          const enc = encodeURIComponent(JSON.stringify(it));
+          const isNas = it.type === 'nas';
+          const isNasVideo = isNas && it.media === 'video';
+          const iconBox = it.thumb
+            ? `<img src="${esc(it.thumb)}" loading="lazy" style="width:52px;height:40px;object-fit:cover;border-radius:8px;flex-shrink:0;">`
+            : `<div style="width:46px;height:40px;border-radius:8px;background:${isNasVideo ? 'rgba(56,189,248,0.18)' : 'rgba(255,45,85,0.14)'};display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;">${isNasVideo ? '🎬' : '🎵'}</div>`;
+          const actionBtn = isNasVideo
+            ? `<button class="abtn primary" style="flex:0 0 66px;" onclick="playVideo('${enc}')">🎬 Xem</button>`
+            : `<button class="abtn primary" style="flex:0 0 64px;" onclick="playItem('${enc}','now')">▶ Nghe</button>`;
+          const extraBtn = isNasVideo
+            ? ''
+            : `<button class="abtn icon" onclick="playItem('${enc}','queue')" title="Thêm hàng chờ">＋</button>`;
+          return `<div class="qrow">
+            ${iconBox}
+            <div class="qmeta"><div class="vtitle" style="-webkit-line-clamp:1;">${esc(it.title)}</div><div class="vsub">${esc(it.channel || (isNas ? 'Kho NAS' : 'YouTube'))}</div></div>
+            ${actionBtn}
+            ${extraBtn}
+            <button class="abtn icon" onclick="toggleFav('${enc}')" title="Bỏ yêu thích">❤️</button>
+          </div>`;
+        }).join('');
+        return header + `<div class="qlist">${rows}</div>`;
+      }
+
+      // Grid mode supporting both YouTube & NAS items cleanly
+      const cards = items.map(it => {
+        const enc = encodeURIComponent(JSON.stringify(it));
+        const isNas = it.type === 'nas';
+        const isNasVideo = isNas && it.media === 'video';
+        const thumbHtml = it.thumb
+          ? `<div class="thumb-wrap" onclick="playVideo('${enc}')"><img src="${esc(it.thumb)}" loading="lazy" onerror="this.style.display='none'">${it.duration ? `<span class="dur-badge">${fmtDur(it.duration)}</span>` : ''}</div>`
+          : `<div class="thumb-wrap" onclick="${isNasVideo ? `playVideo('${enc}')` : `playItem('${enc}','now')`}" style="display:flex;align-items:center;justify-content:center;font-size:34px;background:${isNasVideo ? 'linear-gradient(135deg,rgba(56,189,248,0.22),rgba(15,23,42,0.85))' : 'linear-gradient(135deg,rgba(255,45,85,0.22),rgba(15,23,42,0.85))'};">${isNasVideo ? '🎬' : '🎵'}</div>`;
+        const btns = isNasVideo
+          ? `<button class="abtn primary" onclick="playVideo('${enc}')">🎬 Xem</button><button class="abtn icon" onclick="toggleFav('${enc}')" title="Bỏ yêu thích">❤️</button>`
+          : (isNas
+            ? `<button class="abtn primary" onclick="playItem('${enc}','now')">🎵 Nghe</button><button class="abtn icon" onclick="playItem('${enc}','queue')" title="Thêm hàng chờ">＋</button><button class="abtn icon" onclick="toggleFav('${enc}')" title="Bỏ yêu thích">❤️</button>`
+            : `<button class="abtn primary" onclick="playItem('${enc}','now')">🎵 Nghe</button><button class="abtn" onclick="playVideo('${enc}')">🎬 Xem</button><button class="abtn icon" onclick="playItem('${enc}','queue')" title="Thêm hàng chờ">＋</button><button class="abtn icon" onclick="toggleFav('${enc}')" title="Bỏ yêu thích">❤️</button>`);
+        return `<div class="vcard">${thumbHtml}<div class="vbody"><div class="vtitle">${esc(it.title)}</div><div class="vsub">${esc(it.channel || (isNas ? 'Kho NAS' : 'YouTube'))}</div><div class="vacts">${btns}</div></div></div>`;
+      }).join('');
+      return header + `<div class="grid">${cards}</div>`;
+    }
+
+    function buildNasRowsHtml(d, emptyMsg) {
+      const favIds = new Set((appState.favorites || []).map(f => f.id));
+      const folderRows = (d.folders || []).map(f =>
+        `<div class="qrow" style="cursor:pointer;" onclick="nasSearchQuery='';nasSearchResults=null;loadNas('${esc(f.path)}')">
+          <div style="width:46px;height:42px;border-radius:8px;background:rgba(56,189,248,0.14);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">📁</div>
+          <div class="qmeta"><div class="vtitle" style="-webkit-line-clamp:1;">${esc(f.name)}</div><div class="vsub">${esc(f.sub || 'Thư mục')}</div></div>
+          <span style="color:var(--muted);font-size:16px;">›</span>
+        </div>`
+      ).join('');
+      const videoRows = (d.videos || []).map(it => {
+        const enc = encodeURIComponent(JSON.stringify(it));
+        const liked = favIds.has(it.id);
+        return `<div class="qrow">
+          <div style="width:46px;height:42px;border-radius:8px;background:rgba(56,189,248,0.18);display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;">🎬</div>
+          <div class="qmeta"><div class="vtitle" style="-webkit-line-clamp:1;">${esc(it.title)}</div><div class="vsub">${esc(it.channel)}</div></div>
+          <button class="abtn primary" style="flex:0 0 64px;" onclick="playVideo('${enc}')">🎬 Xem</button>
+          <button class="abtn icon" onclick="toggleFav('${enc}')" title="Yêu thích">${liked ? '❤️' : '🤍'}</button>
+        </div>`;
+      }).join('');
+      const trackRows = (d.tracks || []).map(it => {
+        const enc = encodeURIComponent(JSON.stringify(it));
+        const liked = favIds.has(it.id);
+        return `<div class="qrow">
+          <div style="width:46px;height:42px;border-radius:8px;background:rgba(255,45,85,0.14);display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;">🎵</div>
+          <div class="qmeta"><div class="vtitle" style="-webkit-line-clamp:1;">${esc(it.title)}</div><div class="vsub">${esc(it.channel)}</div></div>
+          <button class="abtn primary" style="flex:0 0 62px;" onclick="playItem('${enc}','now')">▶ Nghe</button>
+          <button class="abtn icon" onclick="playItem('${enc}','queue')" title="Thêm hàng chờ">＋</button>
+          <button class="abtn icon" onclick="toggleFav('${enc}')" title="Yêu thích">${liked ? '❤️' : '🤍'}</button>
+        </div>`;
+      }).join('');
+      const errBox = nasError ? `<div class="empty" style="color:#fb7185;">⚠️ ${esc(nasError)}</div>` : '';
+      return (folderRows || videoRows || trackRows) ? `<div class="qlist">${folderRows}${videoRows}${trackRows}</div>` : (errBox || `<div class="empty">${esc(emptyMsg)}</div>`);
+    }
+
     function renderTab() {
       const box = document.getElementById('contentArea');
       if (activeTab === 'discover') {
@@ -813,64 +1202,71 @@
         box.innerHTML = renderGrid(feedItems, head, true);
         setupInfiniteScroll();
       } else if (activeTab === 'nas') {
-        const srcPills = nasSources.length > 1
-          ? `<div class="src-pills">${nasSources.map(s => `<button class="src-pill ${s.id === activeNasSrc ? 'active' : ''}" onclick="loadNas('', '${esc(s.id)}')">${s.kind === 'local' ? '💾' : '🌐'} ${esc(s.name)}</button>`).join('')}</div>`
-          : '';
-        const parentPath = nasPath.includes('/') ? nasPath.slice(0, nasPath.lastIndexOf('/')) : '';
-        const backBtn = nasPath ? `<button class="abtn" style="flex:0 0 auto;padding:6px 10px;" onclick="loadNas('${esc(parentPath)}')">⬅ Lùi</button>` : '';
-        const playAllBtn = (nasData.tracks && nasData.tracks.length) ? `<button class="abtn primary" style="flex:0 0 auto;padding:6px 10px;" onclick="playNasFolder()">▶ Phát hết (${nasData.tracks.length})</button>` : '';
-        const folderRows = (nasData.folders || []).map(f =>
-          `<div class="qrow" style="cursor:pointer;" onclick="loadNas('${esc(f.path)}')">
-            <div style="width:46px;height:42px;border-radius:8px;background:rgba(56,189,248,0.14);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">📁</div>
-            <div class="qmeta"><div class="vtitle" style="-webkit-line-clamp:1;">${esc(f.name)}</div><div class="vsub">Thư mục</div></div>
-            <span style="color:var(--muted);font-size:16px;">›</span>
-          </div>`
-        ).join('');
-        const videoRows = (nasData.videos || []).map(it => {
-          const enc = encodeURIComponent(JSON.stringify(it));
-          return `<div class="qrow">
-            <div style="width:46px;height:42px;border-radius:8px;background:rgba(56,189,248,0.18);display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;">🎬</div>
-            <div class="qmeta"><div class="vtitle" style="-webkit-line-clamp:1;">${esc(it.title)}</div><div class="vsub">${esc(it.channel)}</div></div>
-            <button class="abtn primary" style="flex:0 0 68px;" onclick="playVideo('${enc}')">🎬 Xem</button>
-          </div>`;
-        }).join('');
-        const trackRows = (nasData.tracks || []).map(it => {
-          const enc = encodeURIComponent(JSON.stringify(it));
-          return `<div class="qrow">
-            <div style="width:46px;height:42px;border-radius:8px;background:rgba(255,45,85,0.14);display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;">🎵</div>
-            <div class="qmeta"><div class="vtitle" style="-webkit-line-clamp:1;">${esc(it.title)}</div><div class="vsub">${esc(it.channel)}</div></div>
-            <button class="abtn primary" style="flex:0 0 66px;" onclick="playItem('${enc}','now')">▶ Nghe</button>
-            <button class="abtn icon" onclick="playItem('${enc}','queue')" title="Thêm hàng chờ">＋</button>
-          </div>`;
-        }).join('');
-        const errBox = nasError ? `<div class="empty" style="color:#fb7185;">⚠️ ${esc(nasError)}</div>` : '';
-        const bodyHtml = (folderRows || videoRows || trackRows) ? `<div class="qlist">${folderRows}${videoRows}${trackRows}</div>` : (errBox || '<div class="empty">Thư mục này chưa có file nhạc hoặc phim.</div>');
-        const cfgBtn = isAdmin ? `<button class="abtn" style="flex:0 0 auto;padding:6px 10px;" onclick="switchTab('settings')" title="Thêm/Quản lý NAS">⚙️</button>` : '';
-        const crumbHtml = nasPath ? `<div class="nas-crumb">📁 ${esc(nasPath.split('/').join(' / '))}</div>` : '';
-        box.innerHTML = `<div class="nas-head"><div class="nas-head-top"><h2>📂 Kho NAS</h2><div class="nas-actions">${backBtn}${playAllBtn}${cfgBtn}<button class="abtn" style="flex:0 0 auto;padding:6px 10px;" onclick="loadNas(nasPath)">🔄</button></div></div>${crumbHtml}</div>${srcPills}${bodyHtml}`;
+        const srcOpts = nasSources.length
+          ? nasSources.map(s => `<option value="${esc(s.id)}" ${s.id === activeNasSrc ? 'selected' : ''}>${s.kind === 'local' ? '💾' : '🌐'} ${esc(s.name)}</option>`).join('')
+          : '<option value="">Chưa có NAS</option>';
+        if (!document.getElementById('nasSearchInp')) {
+          box.innerHTML = `
+            <div class="nas-head">
+              <div class="nas-head-top">
+                <h2>📂 Kho NAS</h2>
+                <div class="nas-actions" id="nasHeadActions"></div>
+              </div>
+              <div class="nas-toolbar">
+                <select id="nasSrcSel" class="nas-select" onchange="onNasSourceSelect(this.value)">${srcOpts}</select>
+                <div class="nas-search-wrap">
+                  <span style="font-size:13px;opacity:0.75;">🔍</span>
+                  <input id="nasSearchInp" type="text" placeholder="Tìm bài hát, ca sĩ, thư mục..." value="${esc(nasSearchQuery)}" oninput="onNasSearchInput(this.value)" onkeydown="if(event.key==='Enter') runNasSearch(this.value.trim())">
+                  <button id="nasClearBtn" class="nas-clear-btn" style="display:${nasSearchQuery ? 'inline-block' : 'none'};" onclick="clearNasSearch()" title="Xóa tìm kiếm">✕</button>
+                </div>
+              </div>
+              <div id="nasCrumbArea"></div>
+            </div>
+            <div id="nasBodyArea"></div>`;
+        } else {
+          const sel = document.getElementById('nasSrcSel');
+          if (sel) sel.innerHTML = srcOpts;
+        }
+        renderNasBody();
       } else if (activeTab === 'radio') {
         box.innerHTML = `<div class="sec-head"><h2>📻 Đài phát thanh VOV</h2></div>` + renderList(radioStations, false);
       } else if (activeTab === 'queue') {
         const clr = appState.queue.length ? `<button class="abtn primary" style="flex:0 0 auto;padding:6px 12px;" onclick="ctrl('clear_queue')">🗑️ Xóa hết</button>` : '';
         box.innerHTML = `<div class="sec-head"><h2>📋 Hàng chờ</h2>${clr}</div>` + renderList(appState.queue, true);
       } else if (activeTab === 'fav') {
-        box.innerHTML = renderGrid(appState.favorites || [], '❤️ Bài hát & Video yêu thích', false);
+        box.innerHTML = renderFavTab(appState.favorites || []);
       } else if (activeTab === 'settings') {
-        const sleepCard = `
-          <div class="vcard" style="padding:16px;gap:10px;">
-            <b style="font-size:14.5px;color:#38bdf8;">⏰ Hẹn giờ tự động tắt nhạc</b>
+        const curThemeMode = window.TBVMediaTheme ? window.TBVMediaTheme.get() : 'dark';
+        const themeCard = `
+          <div class="vcard" style="padding:14px 16px;gap:10px;">
+            <b style="font-size:14px;color:var(--cyan);">🎨 Giao diện (Đồng bộ TBV Smart)</b>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="abtn" style="flex:0 0 82px;padding:9px;" onclick="setSleep(15)">15 phút</button>
-              <button class="abtn" style="flex:0 0 82px;padding:9px;" onclick="setSleep(30)">30 phút</button>
-              <button class="abtn" style="flex:0 0 82px;padding:9px;" onclick="setSleep(60)">60 phút</button>
-              <button class="abtn" style="flex:0 0 82px;padding:9px;" onclick="setSleep(90)">90 phút</button>
-              <button class="abtn primary" style="flex:0 0 110px;padding:9px;" onclick="setSleep(0)">Hủy hẹn giờ</button>
+              <button class="abtn ${curThemeMode==='dark'?'primary':''}" data-media-theme-btn="dark" style="flex:1;min-width:80px;padding:8px;" onclick="window.TBVMediaTheme&&window.TBVMediaTheme.set('dark')">🌙 Tối</button>
+              <button class="abtn ${curThemeMode==='light'?'primary':''}" data-media-theme-btn="light" style="flex:1;min-width:80px;padding:8px;" onclick="window.TBVMediaTheme&&window.TBVMediaTheme.set('light')">☀️ Sáng</button>
+              <button class="abtn ${curThemeMode==='auto'?'primary':''}" data-media-theme-btn="auto" style="flex:1;min-width:92px;padding:8px;" onclick="window.TBVMediaTheme&&window.TBVMediaTheme.set('auto')">📱 Theo máy</button>
             </div>
           </div>`;
+
+        const until = Number(appState.sleep_until || 0);
+        const sleepActive = until > (Date.now() / 1000);
+        const sleepCard = `
+          <div class="vcard" style="padding:14px 16px;gap:10px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <b style="font-size:14px;color:var(--cyan);">⏰ Hẹn giờ tự động tắt nhạc</b>
+              <span id="sleepStatusPill" class="sleep-pill ${sleepActive ? 'active' : ''}">Đang tắt</span>
+            </div>
+            <div style="display:flex;gap:7px;flex-wrap:wrap;">
+              ${[15, 30, 60, 90].map(m => `<button class="abtn ${sleepActive && activeSleepMins === m ? 'primary' : ''}" style="flex:1;min-width:70px;padding:8px;" onclick="setSleep(${m})">${m} phút</button>`).join('')}
+              <button class="abtn" style="flex:1;min-width:92px;padding:8px;color:#fb7185;" onclick="setSleep(0)">✕ Hủy</button>
+            </div>
+          </div>`;
+
         if (!isAdmin) {
-          box.innerHTML = `<div class="sec-head"><h2>⚙️ Cài đặt cá nhân</h2></div><div style="display:flex;flex-direction:column;gap:14px;">${sleepCard}</div>`;
+          box.innerHTML = `<div class="sec-head"><h2>⚙️ Cài đặt cá nhân</h2></div><div style="display:flex;flex-direction:column;gap:12px;">${themeCard}${sleepCard}</div>`;
+          updateSleepBadge();
           return;
         }
+
         const srcListHtml = nasSources.length ? nasSources.map(s => `
           <div class="src-item">
             <div>
@@ -895,23 +1291,25 @@
           </div>`;
 
         const haCardHtml = !isHaAddon ? `
-          <div class="vcard" style="padding:16px;gap:10px;">
-            <b style="font-size:14.5px;color:#38bdf8;">🔗 2. Kết nối Home Assistant &amp; Loa MPD (để chiếu lên Tivi &amp; chọn loa nhà)</b>
-            <div style="font-size:12px;color:var(--muted);">Nhập URL Home Assistant + Long-Lived Access Token để tự động kéo Tivi Sony, Loa BLE, Google Home... vào danh sách thiết bị (chỉ Admin mới thấy).</div>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">
-              <div><label style="font-size:11px;color:var(--muted);">URL Home Assistant</label><input id="haUrlInp" class="s-inp" value="${esc(haCfg.url)}" placeholder="http://192.168.1.10:8123"></div>
-              <div><label style="font-size:11px;color:var(--muted);">Long-Lived Access Token</label><input id="haTokInp" type="password" class="s-inp" placeholder="${haCfg.has_token ? '(đã lưu — dán mới để đổi)' : 'Dán Token từ Hồ sơ HA'}"></div>
-              <div><label style="font-size:11px;color:var(--muted);">IP LAN máy chủ Media</label><input id="haLanIpInp" class="s-inp" value="${esc(haCfg.lan_ip)}" placeholder="192.168.1.20"></div>
-              <div><label style="font-size:11px;color:var(--muted);">MPD Loa 3.5mm Host</label><input id="mpd35HostInp" class="s-inp" value="${esc(haCfg.mpd_35_host)}" placeholder="Để trống nếu dùng qua HA"></div>
-              <div><label style="font-size:11px;color:var(--muted);">MPD 3.5mm Port</label><input id="mpd35PortInp" type="number" class="s-inp" value="${esc(haCfg.mpd_35_port)}"></div>
-              <div><label style="font-size:11px;color:var(--muted);">MPD Loa BLE Host (tùy chọn)</label><input id="mpdBtHostInp" class="s-inp" value="${esc(haCfg.mpd_bt_host)}" placeholder="Để trống nếu dùng qua HA"></div>
-              <div><label style="font-size:11px;color:var(--muted);">MPD BLE Port</label><input id="mpdBtPortInp" type="number" class="s-inp" value="${esc(haCfg.mpd_bt_port)}"></div>
+          <details class="s-acc" ${settingsAccOpen.ha ? 'open' : ''} ontoggle="settingsAccOpen.ha=this.open">
+            <summary><span>🔗 2. Kết nối Home Assistant &amp; Loa MPD</span><span class="chev">▼</span></summary>
+            <div class="s-acc-body">
+              <div style="font-size:12px;color:var(--muted);">Nhập URL Home Assistant + Long-Lived Access Token để kéo Tivi, Loa BLE, Google Home vào danh sách thiết bị.</div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">
+                <div><label style="font-size:11px;color:var(--muted);">URL Home Assistant</label><input id="haUrlInp" class="s-inp" value="${esc(haCfg.url)}" placeholder="http://192.168.1.10:8123"></div>
+                <div><label style="font-size:11px;color:var(--muted);">Long-Lived Access Token</label><input id="haTokInp" type="password" class="s-inp" placeholder="${haCfg.has_token ? '(đã lưu — dán mới để đổi)' : 'Dán Token từ Hồ sơ HA'}"></div>
+                <div><label style="font-size:11px;color:var(--muted);">IP LAN máy chủ Media</label><input id="haLanIpInp" class="s-inp" value="${esc(haCfg.lan_ip)}" placeholder="192.168.1.20"></div>
+                <div><label style="font-size:11px;color:var(--muted);">MPD Loa 3.5mm Host</label><input id="mpd35HostInp" class="s-inp" value="${esc(haCfg.mpd_35_host)}" placeholder="Để trống nếu dùng qua HA"></div>
+                <div><label style="font-size:11px;color:var(--muted);">MPD 3.5mm Port</label><input id="mpd35PortInp" type="number" class="s-inp" value="${esc(haCfg.mpd_35_port)}"></div>
+                <div><label style="font-size:11px;color:var(--muted);">MPD Loa BLE Host (tùy chọn)</label><input id="mpdBtHostInp" class="s-inp" value="${esc(haCfg.mpd_bt_host)}" placeholder="Để trống nếu dùng qua HA"></div>
+                <div><label style="font-size:11px;color:var(--muted);">MPD BLE Port</label><input id="mpdBtPortInp" type="number" class="s-inp" value="${esc(haCfg.mpd_bt_port)}"></div>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px;">
+                <button class="abtn primary" style="flex:0 0 auto;padding:9px 16px;" onclick="saveHaConfig()">🔌 Kiểm tra &amp; Lưu kết nối HA</button>
+                <span id="haTestStatus" style="font-size:12px;color:var(--cyan);"></span>
+              </div>
             </div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px;">
-              <button class="abtn primary" style="flex:0 0 auto;padding:9px 16px;" onclick="saveHaConfig()">🔌 Kiểm tra &amp; Lưu kết nối HA</button>
-              <span id="haTestStatus" style="font-size:12px;color:#38bdf8;"></span>
-            </div>
-          </div>` : '';
+          </details>` : '';
 
         const hiddenSet = new Set(hiddenTargetsCache);
         const devChecks = allTargetsCache.map(t => {
@@ -924,43 +1322,51 @@
 
         box.innerHTML = `
           <div class="sec-head"><h2>⚙️ Cài đặt hệ thống TBV Media</h2></div>
-          <div style="display:flex;flex-direction:column;gap:14px;">
-            <div class="vcard" style="padding:16px;gap:10px;">
-              <b style="font-size:14.5px;color:#38bdf8;">📂 1. Quản lý nguồn NAS &amp; Thư mục (Hỗ trợ nhiều NAS)</b>
-              <div style="display:flex;flex-direction:column;gap:7px;">${srcListHtml}</div>
-              <div style="border-top:1px solid var(--border);padding-top:10px;margin-top:4px;display:flex;flex-direction:column;gap:8px;">
-                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                  <span style="font-size:12.5px;font-weight:700;white-space:nowrap;">➕ Thêm nguồn mới:</span>
-                  <select id="newNasKindSel" class="s-inp" style="flex:1;min-width:170px;margin-top:0;" onchange="newNasKind=this.value;renderTab();">
-                    <option value="smb" ${newNasKind === 'smb' ? 'selected' : ''}>🌐 NAS SMB (Mạng LAN)</option>
-                    <option value="local" ${newNasKind === 'local' ? 'selected' : ''}>💾 Thư mục cục bộ</option>
-                  </select>
-                </div>
-                ${addFieldsHtml}
-                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                  <button class="abtn primary" style="flex:0 0 auto;padding:9px 16px;" onclick="addNasSource()">🔌 Kiểm tra &amp; Thêm nguồn NAS</button>
-                  <span id="nasAddStatus" style="font-size:12px;color:#38bdf8;"></span>
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            ${themeCard}
+            ${sleepCard}
+
+            <details class="s-acc" ${settingsAccOpen.nas ? 'open' : ''} ontoggle="settingsAccOpen.nas=this.open">
+              <summary><span>📂 1. Quản lý nguồn NAS &amp; Thư mục (${nasSources.length})</span><span class="chev">▼</span></summary>
+              <div class="s-acc-body">
+                <div style="display:flex;flex-direction:column;gap:7px;">${srcListHtml}</div>
+                <div style="border-top:1px solid var(--border);padding-top:10px;margin-top:4px;display:flex;flex-direction:column;gap:8px;">
+                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <span style="font-size:12.5px;font-weight:700;white-space:nowrap;">➕ Thêm nguồn mới:</span>
+                    <select id="newNasKindSel" class="s-inp" style="flex:1;min-width:170px;margin-top:0;" onchange="newNasKind=this.value;settingsAccOpen.nas=true;renderTab();">
+                      <option value="smb" ${newNasKind === 'smb' ? 'selected' : ''}>🌐 NAS SMB (Mạng LAN)</option>
+                      <option value="local" ${newNasKind === 'local' ? 'selected' : ''}>💾 Thư mục cục bộ</option>
+                    </select>
+                  </div>
+                  ${addFieldsHtml}
+                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <button class="abtn primary" style="flex:0 0 auto;padding:9px 16px;" onclick="addNasSource()">🔌 Kiểm tra &amp; Thêm nguồn NAS</button>
+                    <span id="nasAddStatus" style="font-size:12px;color:var(--cyan);"></span>
+                  </div>
                 </div>
               </div>
-            </div>
+            </details>
 
             ${haCardHtml}
 
-            <div class="vcard" style="padding:16px;gap:10px;">
-              <b style="font-size:14.5px;color:#38bdf8;">🎚️ ${isHaAddon ? '2' : '3'}. Quản lý Ẩn / Hiện thiết bị phát (Loa &amp; Tivi)</b>
-              <div style="font-size:12px;color:var(--muted);">Bỏ tích những thiết bị trùng hoặc không dùng để danh sách chọn loa gọn gàng hơn:</div>
-              <div style="display:flex;flex-direction:column;gap:7px;">${devChecks}</div>
-              <div><button class="abtn primary" style="flex:0 0 auto;padding:9px 16px;" onclick="saveDevManager()">💾 Lưu danh sách thiết bị</button></div>
-            </div>
+            <details class="s-acc" ${settingsAccOpen.dev ? 'open' : ''} ontoggle="settingsAccOpen.dev=this.open">
+              <summary><span>🎚️ ${isHaAddon ? '2' : '3'}. Quản lý Ẩn / Hiện thiết bị phát (Loa &amp; Tivi)</span><span class="chev">▼</span></summary>
+              <div class="s-acc-body">
+                <div style="font-size:12px;color:var(--muted);">Bỏ tích những thiết bị trùng hoặc không dùng để danh sách chọn loa gọn gàng hơn:</div>
+                <div style="display:flex;flex-direction:column;gap:7px;">${devChecks}</div>
+                <div><button class="abtn primary" style="flex:0 0 auto;padding:9px 16px;" onclick="saveDevManager()">💾 Lưu danh sách thiết bị</button></div>
+              </div>
+            </details>
 
-            ${sleepCard}
-
-            <div class="vcard" style="padding:16px;gap:10px;">
-              <b style="font-size:14.5px;color:#38bdf8;">🔄 Bảo trì bộ giải mã YouTube</b>
-              <div style="font-size:12px;color:var(--muted);">Nếu YouTube thay đổi thuật toán gây lỗi tìm kiếm hoặc phát nhạc, bấm nút dưới để tự cập nhật yt-dlp mới nhất:</div>
-              <div><button class="abtn" style="flex:0 0 auto;padding:9px 16px;" onclick="updateYtdlp()">🔄 Cập nhật yt-dlp ngay</button></div>
-            </div>
+            <details class="s-acc" ${settingsAccOpen.ytdlp ? 'open' : ''} ontoggle="settingsAccOpen.ytdlp=this.open">
+              <summary><span>🔄 ${isHaAddon ? '3' : '4'}. Bảo trì bộ giải mã YouTube (yt-dlp)</span><span class="chev">▼</span></summary>
+              <div class="s-acc-body">
+                <div style="font-size:12px;color:var(--muted);">Nếu YouTube thay đổi thuật toán gây lỗi tìm kiếm hoặc phát nhạc, bấm nút dưới để cập nhật yt-dlp mới nhất:</div>
+                <div><button class="abtn" style="flex:0 0 auto;padding:9px 16px;" onclick="updateYtdlp()">🔄 Cập nhật yt-dlp ngay</button></div>
+              </div>
+            </details>
           </div>`;
+        updateSleepBadge();
       }
     }
 
@@ -1062,13 +1468,25 @@
 
     async function toggleFav(encItem) {
       const item = JSON.parse(decodeURIComponent(encItem));
-      await ctrl('toggle_fav', { item });
+      const res = await fetch('./api/control', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'toggle_fav', item })
+      });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.favorites)) {
+        appState.favorites = data.favorites;
+        const liked = appState.favorites.some(f => f.id === item.id);
+        toast(liked ? '❤️ Đã lưu vào Yêu thích' : '🤍 Đã bỏ khỏi Yêu thích');
+      }
       renderTab();
     }
 
     async function setSleep(minutes) {
+      activeSleepMins = minutes;
       await ctrl('sleep', { minutes });
-      toast(minutes > 0 ? `⏰ Hẹn giờ tắt sau ${minutes} phút` : '⏰ Đã hủy hẹn giờ');
+      appState.sleep_until = minutes > 0 ? (Date.now() / 1000 + minutes * 60) : 0;
+      toast(minutes > 0 ? `⏰ Đã hẹn giờ tắt sau ${minutes} phút` : '⏰ Đã hủy hẹn giờ');
+      if (activeTab === 'settings') renderTab();
     }
 
     async function updateYtdlp() {
@@ -1089,6 +1507,7 @@
           appState.elapsed = Number(appState.elapsed || 0) + 1;
           renderProgress();
         }
+        updateSleepBadge();
       }, 1000);
     })();
   </script>

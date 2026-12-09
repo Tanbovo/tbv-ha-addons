@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TBV Media v2.0.6 — Unified Media Center
+"""TBV Media v2.0.9 — Unified Media Center
 Runs identically as:
   - Home Assistant Add-on (auto-detected via SUPERVISOR_TOKEN, port 8099, Ingress)
   - Standalone Server on LXC 102 / Linux (port 8097, Nginx auth_request multi-user isolation)
@@ -13,6 +13,8 @@ import re
 import shutil
 import socket
 import time
+import subprocess
+import unicodedata
 from datetime import datetime, timezone
 import urllib.parse
 import uuid
@@ -1615,6 +1617,289 @@ async def handle_nas_sources_delete(request):
     return web.json_response({"success": True, "sources": [_public_nas_source(s) for s in srcs]})
 
 
+
+_PROBE_CACHE = {}
+
+def _norm_vn(text):
+    if not text:
+        return ""
+    s = unicodedata.normalize("NFD", str(text))
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    return s.replace("đ", "d").replace("Đ", "D").lower().strip()
+
+
+def _fmt_bitrate(bps):
+    try:
+        bps = int(bps or 0)
+    except Exception:
+        return ""
+    if bps <= 0:
+        return ""
+    if bps >= 1_000_000:
+        return f"{bps / 1_000_000:.1f} Mbps"
+    return f"{round(bps / 1000)} kbps"
+
+
+def _fmt_sample_rate(sr):
+    try:
+        sr = int(sr or 0)
+    except Exception:
+        return ""
+    if sr <= 0:
+        return ""
+    khz = sr / 1000.0
+    if abs(khz - round(khz)) < 0.05:
+        return f"{int(round(khz))} kHz"
+    return f"{khz:.1f} kHz"
+
+
+def _extract_bit_depth(stream):
+    for k in ("bits_per_raw_sample", "bits_per_sample"):
+        try:
+            v = int(stream.get(k) or 0)
+            if v > 0:
+                return f"{v}-bit"
+        except Exception:
+            pass
+    fmt = str(stream.get("sample_fmt") or "").lower()
+    codec = str(stream.get("codec_name") or "").lower()
+    for tag, bits in (("s32", 32), ("s24", 24), ("s16", 16), ("u8", 8), ("pcm_s32", 32), ("pcm_s24", 24), ("pcm_s16", 16)):
+        if tag in fmt or tag in codec:
+            return f"{bits}-bit"
+    return ""
+
+
+def _probe_local_sync(full_path, ext_hint=""):
+    try:
+        st = os.stat(full_path)
+        cache_key = (full_path, int(st.st_mtime), int(st.st_size))
+    except OSError:
+        return None
+    if cache_key in _PROBE_CACHE:
+        return _PROBE_CACHE[cache_key]
+    if len(_PROBE_CACHE) > 1500:
+        _PROBE_CACHE.clear()
+    try:
+        out = subprocess.check_output(
+            ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", full_path],
+            timeout=5, stderr=subprocess.DEVNULL
+        )
+        meta = json.loads(out.decode("utf-8", errors="ignore"))
+    except Exception:
+        return None
+
+    streams = meta.get("streams") or []
+    fmt = meta.get("format") or {}
+    is_audio_file = str(ext_hint or "").lower() in AUDIO_EXTS or full_path.lower().endswith(AUDIO_EXTS)
+    v_stream = None if is_audio_file else next(
+        (s for s in streams
+         if s.get("codec_type") == "video"
+         and not (s.get("disposition") or {}).get("attached_pic")
+         and str(s.get("codec_name") or "").lower() not in ("mjpeg", "png", "bmp", "webp", "gif")),
+        None
+    )
+    a_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
+
+    dur = 0
+    try:
+        dur = int(float(fmt.get("duration") or 0))
+    except Exception:
+        pass
+
+    parts = []
+    codec_label = (ext_hint or "").upper().lstrip(".")
+    if not codec_label and a_stream:
+        codec_label = str(a_stream.get("codec_name") or "").upper()
+    if v_stream:
+        h = int(v_stream.get("height") or 0)
+        res = "4K" if h >= 2100 else (f"{h}p" if h > 0 else "")
+        vc = str(v_stream.get("codec_name") or "").upper()
+        ac = str(a_stream.get("codec_name") or "").upper() if a_stream else ""
+        br = _fmt_bitrate(fmt.get("bit_rate") or v_stream.get("bit_rate"))
+        if codec_label:
+            parts.append(codec_label)
+        if res:
+            parts.append(res)
+        if vc:
+            parts.append(f"{vc}/{ac}" if ac else vc)
+        if br:
+            parts.append(br)
+    elif a_stream:
+        if not codec_label:
+            codec_label = str(a_stream.get("codec_name") or "AUDIO").upper()
+        parts.append(codec_label)
+        bits = _extract_bit_depth(a_stream)
+        sr = _fmt_sample_rate(a_stream.get("sample_rate"))
+        if bits and sr:
+            parts.append(f"{bits} / {sr}")
+        elif sr:
+            parts.append(sr)
+        elif bits:
+            parts.append(bits)
+        br = _fmt_bitrate(a_stream.get("bit_rate") or fmt.get("bit_rate"))
+        if br:
+            parts.append(br)
+        ch = int(a_stream.get("channels") or 0)
+        if ch == 2:
+            parts.append("Stereo")
+        elif ch == 1:
+            parts.append("Mono")
+        elif ch > 2:
+            parts.append(f"{ch}ch")
+
+    info = {
+        "summary": " · ".join(parts),
+        "duration": dur,
+        "codec": codec_label,
+    }
+    _PROBE_CACHE[cache_key] = info
+    return info
+
+
+def _nas_search_sync(src, query, limit=120):
+    q_norm = _norm_vn(query)
+    if not q_norm:
+        return {"folders": [], "tracks": [], "videos": [], "total": 0}
+    terms = [t for t in q_norm.split() if t]
+    src_id = src.get("id")
+    src_label = src.get("name") or "NAS"
+    kind = src.get("kind", "smb")
+    folders, tracks, videos = [], [], []
+    scanned = 0
+    max_scan = 12000
+
+    def match_name(text):
+        n = _norm_vn(text)
+        return all(t in n for t in terms)
+
+    if kind == "local":
+        base_dir = str(src.get("path") or "").strip()
+        if not base_dir or not os.path.isdir(base_dir):
+            raise RuntimeError(f"Thư mục cục bộ không tồn tại: {base_dir}")
+        for root, dirs, files in os.walk(base_dir, followlinks=True):
+            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in ("@eaDir", "lost+found", "tbv_media", "tbv_drive_sync"))
+            rel_dir = os.path.relpath(root, base_dir).replace("\\", "/")
+            if rel_dir == ".":
+                rel_dir = ""
+            for d in dirs:
+                scanned += 1
+                child_rel = f"{rel_dir}/{d}" if rel_dir else d
+                if match_name(d) or match_name(child_rel):
+                    folders.append({"name": d, "path": child_rel, "sub": rel_dir or src_label})
+                if len(folders) + len(tracks) + len(videos) >= limit or scanned >= max_scan:
+                    break
+            for fn in sorted(files):
+                if fn.startswith("."):
+                    continue
+                scanned += 1
+                low = fn.lower()
+                if not (low.endswith(AUDIO_EXTS) or low.endswith(VIDEO_EXTS)):
+                    continue
+                child_rel = f"{rel_dir}/{fn}" if rel_dir else fn
+                stem = os.path.splitext(fn)[0]
+                ext = os.path.splitext(fn)[1].upper().lstrip(".")
+                if match_name(stem) or match_name(child_rel):
+                    if low.endswith(AUDIO_EXTS):
+                        tracks.append({
+                            "type": "nas", "src": src_id, "media": "audio", "id": child_rel,
+                            "title": stem, "channel": f"{src_label} • {ext}" + (f" • {rel_dir}" if rel_dir else ""),
+                            "duration": 0, "thumb": "",
+                        })
+                    else:
+                        videos.append({
+                            "type": "nas", "src": src_id, "media": "video", "id": child_rel,
+                            "title": stem, "channel": f"Phim • {ext}" + (f" • {rel_dir}" if rel_dir else ""),
+                            "duration": 0, "thumb": "",
+                        })
+                if len(folders) + len(tracks) + len(videos) >= limit or scanned >= max_scan:
+                    break
+            if len(folders) + len(tracks) + len(videos) >= limit or scanned >= max_scan:
+                break
+    else:
+        smbclient = _smb_register(src, reset=False)
+        root_path, _ = _smb_safe_join(src, "")
+        queue_dirs = [("", root_path, 0)]
+        while queue_dirs and len(folders) + len(tracks) + len(videos) < limit and scanned < max_scan:
+            rel_dir, cur_full, depth = queue_dirs.pop(0)
+            try:
+                entries = list(smbclient.scandir(cur_full))
+            except Exception:
+                continue
+            for entry in entries:
+                name = entry.name
+                if name.startswith(".") or name in ("@eaDir", "lost+found"):
+                    continue
+                scanned += 1
+                child_rel = f"{rel_dir}/{name}" if rel_dir else name
+                if entry.is_dir():
+                    if match_name(name) or match_name(child_rel):
+                        folders.append({"name": name, "path": child_rel, "sub": rel_dir or src_label})
+                    if depth < 5:
+                        queue_dirs.append((child_rel, f"{cur_full}\\{name}", depth + 1))
+                elif entry.is_file():
+                    low = name.lower()
+                    if not (low.endswith(AUDIO_EXTS) or low.endswith(VIDEO_EXTS)):
+                        continue
+                    stem = os.path.splitext(name)[0]
+                    ext = os.path.splitext(name)[1].upper().lstrip(".")
+                    if match_name(stem) or match_name(child_rel):
+                        if low.endswith(AUDIO_EXTS):
+                            tracks.append({
+                                "type": "nas", "src": src_id, "media": "audio", "id": child_rel,
+                                "title": stem, "channel": f"{src_label} • {ext}" + (f" • {rel_dir}" if rel_dir else ""),
+                                "duration": 0, "thumb": "",
+                            })
+                        else:
+                            videos.append({
+                                "type": "nas", "src": src_id, "media": "video", "id": child_rel,
+                                "title": stem, "channel": f"Phim • {ext}" + (f" • {rel_dir}" if rel_dir else ""),
+                                "duration": 0, "thumb": "",
+                            })
+                if len(folders) + len(tracks) + len(videos) >= limit or scanned >= max_scan:
+                    break
+
+    return {
+        "folders": folders[:40],
+        "tracks": tracks[:limit],
+        "videos": videos[:limit],
+        "total": len(folders) + len(tracks) + len(videos),
+    }
+
+
+async def handle_nas_search(request):
+    src_id = request.query.get("src", "").strip()
+    q = request.query.get("q", "").strip()
+    if not q:
+        return web.json_response({"success": True, "folders": [], "tracks": [], "videos": [], "total": 0})
+    src_obj = get_nas_source(src_id)
+    if not src_obj:
+        return web.json_response({"success": False, "message": "Chưa có nguồn NAS nào!"}, status=400)
+    try:
+        data = await asyncio.to_thread(_nas_search_sync, src_obj, q)
+        return web.json_response({"success": True, **data})
+    except Exception as e:
+        return web.json_response({"success": False, "message": f"Lỗi tìm kiếm NAS: {e}"}, status=500)
+
+
+async def handle_nas_probe(request):
+    src_id = request.query.get("src", "").strip()
+    rel = request.query.get("path", "").strip()
+    if not rel:
+        return web.json_response({"success": False}, status=400)
+    src_obj = get_nas_source(src_id)
+    if not src_obj:
+        return web.json_response({"success": False}, status=404)
+    ext = os.path.splitext(rel)[1]
+    if src_obj.get("kind") == "local":
+        try:
+            full_path, _ = _local_safe_join(src_obj["path"], rel)
+            info = await asyncio.to_thread(_probe_local_sync, full_path, ext)
+            if info:
+                return web.json_response({"success": True, "info": info})
+        except Exception:
+            pass
+    return web.json_response({"success": True, "info": {"summary": ext.upper().lstrip("."), "duration": 0, "codec": ext.upper().lstrip(".")}})
+
 async def handle_nas_list(request):
     src_id = request.query.get("src", "").strip()
     rel = request.query.get("path", "")
@@ -1928,10 +2213,12 @@ app.router.add_get("/api/nas/sources", handle_nas_sources_get)
 app.router.add_post("/api/nas/sources", handle_nas_sources_post)
 app.router.add_delete("/api/nas/sources/{sid}", handle_nas_sources_delete)
 app.router.add_get("/api/nas/list", handle_nas_list)
+app.router.add_get("/api/nas/search", handle_nas_search)
+app.router.add_get("/api/nas/probe", handle_nas_probe)
 app.router.add_post("/api/nas/play-folder", handle_nas_play_folder)
 app.router.add_get("/stream/nas.mp3", handle_stream_nas)
 app.router.add_get("/stream/nas-video", handle_stream_nas_video)
 
 if __name__ == "__main__":
-    print(f"[TBV Media v2.0.6] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
+    print(f"[TBV Media v2.0.9] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
     web.run_app(app, host="0.0.0.0", port=PORT)
