@@ -1,3 +1,13 @@
+## 2.1.1
+- **Nhạc Lossless nguyên bản 100% (không nén sang MP3)**: Các file `.wav`, `.flac`, `.m4a`, `.mp3` 2 kênh chuẩn được phát trực tiếp bit-perfect qua HTTP 206 Range (0% CPU, giữ nguyên chất lượng gốc).
+- **Giải mã Lossless tự động cho DTS 5.1/6.1 & đa kênh**: Chỉ khi gặp file DTS 5.1/6.1 hoặc định dạng lạ (`.ape`, `.dsf`...) mới tự động giải mã 1 lần sang **WAV/FLAC Lossless 2 kênh** trong bộ nhớ đệm tạm (`/tmp/tbv_media_cache/`, tự dọn giữ tối đa 6 bài), không đụng vào file gốc trên NAS.
+- **Sửa lỗi tua bài bị nhảy về 0:00**: Dùng route đuôi thật (`/stream/nas.wav`, `/stream/nas.flac`, `/stream/nas.m4a`) giúp MPD & điện thoại tua chính xác tuyệt đối, kết hợp khóa chống giật thanh tiến trình (`seekLockUntil`).
+
+## 2.1.0
+- Sửa dứt điểm lỗi lặp lại ở phút 1:30 trên iPhone/Safari khi phát nhạc DTS 5.1/6.1 hoặc WAV/FLAC bằng cơ chế tự động giải mã đệm tạm (`/tmp/tbv_media_cache`) hỗ trợ đầy đủ HTTP Range — giữ nguyên 100% file gốc trên NAS.
+- Phát trực tiếp chuẩn Lossless (WAV/FLAC 2 kênh) không chuyển mã khi chọn Loa 3.5mm (MPD).
+- Bổ sung tua bài trực tiếp trên thanh thời gian và nút tua nhanh `-10s` / `+10s` cho cả Loa 3.5mm (MPD), Home Assistant và loa điện thoại.
+
 ## 2.0.9
 - Sửa lỗi đọc nhầm ảnh bìa (MJPEG/600p/800p) của file WAV/MP3 trong ffprobe; hiển thị đúng thông số âm thanh gốc cho NAS, YouTube và Radio.
 - Thu gọn các mục 1, 2, 3, 4 trong tab Cài đặt thành dạng xổ xuống (Accordion); hiện trạng thái & đồng hồ đếm ngược thời gian còn lại cho Hẹn giờ tắt nhạc.

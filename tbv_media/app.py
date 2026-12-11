@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""TBV Media v2.0.9 — Unified Media Center
+"""TBV Media v2.1.1 — Unified Media Center
 Runs identically as:
   - Home Assistant Add-on (auto-detected via SUPERVISOR_TOKEN, port 8099, Ingress)
   - Standalone Server on LXC 102 / Linux (port 8097, Nginx auth_request multi-user isolation)
 """
 import asyncio
+import hashlib
 import json
 import mimetypes
 import os
@@ -637,7 +638,7 @@ def _nas_list_sync(src, rel_path):
     return {"src": src_id, "path": norm_rel, "folders": folders, "tracks": tracks, "videos": videos}
 
 
-def item_stream_url(lan_ip, item, video=False):
+def item_stream_url(lan_ip, item, video=False, client=""):
     if item.get("type") == "radio":
         return f"http://{lan_ip}:{PORT}/stream/radio/{urllib.parse.quote(item['id'])}.mp3"
     if item.get("type") == "nas":
@@ -645,7 +646,10 @@ def item_stream_url(lan_ip, item, video=False):
         path_q = urllib.parse.quote(str(item["id"]))
         if video or item.get("media") == "video":
             return f"http://{lan_ip}:{PORT}/stream/nas-video?src={src_q}&path={path_q}"
-        return f"http://{lan_ip}:{PORT}/stream/nas.mp3?src={src_q}&path={path_q}"
+        ext_low = os.path.splitext(str(item["id"]))[1].lower()
+        stream_ext = ext_low if ext_low in (".wav", ".flac", ".m4a", ".mp3") else ".flac"
+        c_q = f"&client={urllib.parse.quote(client)}" if client else ""
+        return f"http://{lan_ip}:{PORT}/stream/nas{stream_ext}?src={src_q}&path={path_q}{c_q}"
     vid = urllib.parse.quote(item["id"])
     if video:
         return f"http://{lan_ip}:{PORT}/stream/video/{vid}.mp4"
@@ -729,8 +733,8 @@ async def play_item_on_target(target, item, video=False):
             raise RuntimeError("Không phát được trên cả 2 loa!")
         return ok_res
     lan_ip = await detect_lan_ip()
-    stream_url = item_stream_url(lan_ip, item, video=video)
     mpd = get_mpd_endpoint(target)
+    stream_url = item_stream_url(lan_ip, item, video=video, client=("mpd" if mpd else ""))
     if mpd:
         host, port = mpd
         safe_url = stream_url.replace('"', '\\"')
@@ -751,11 +755,11 @@ async def play_item_on_target(target, item, video=False):
     return {"ok": True, "stream_url": stream_url, "browser": True}
 
 
-async def control_target(target, action, volume=None):
+async def control_target(target, action, volume=None, position=None):
     if target == "mpd_both":
         sub_targets = expand_targets("mpd_both")
         await asyncio.gather(
-            *(control_target(st, action, volume=volume) for st in sub_targets),
+            *(control_target(st, action, volume=volume, position=position) for st in sub_targets),
             return_exceptions=True
         )
         return True
@@ -771,6 +775,9 @@ async def control_target(target, action, volume=None):
         elif action == "volume" and volume is not None:
             v = max(0, min(100, int(volume)))
             await mpd_command(host, port, [f"setvol {v}"])
+        elif action == "seek" and position is not None:
+            pos = max(0.0, float(position))
+            await mpd_command(host, port, [f"seekcur {pos:.1f}"])
         return True
     if target.startswith("ha:"):
         entity_id = target[3:]
@@ -792,6 +799,11 @@ async def control_target(target, action, volume=None):
             PLAY_META["last_vol"] = v_int
             v = v_int / 100.0
             await ha_api("POST", "/services/media_player/volume_set", {"entity_id": entity_id, "volume_level": v})
+        elif action == "seek" and position is not None:
+            pos = max(0.0, float(position))
+            PLAY_META["started_at"] = time.time() - pos
+            PLAY_META["paused_total"] = 0.0
+            await ha_api("POST", "/services/media_player/media_seek", {"entity_id": entity_id, "seek_position": pos})
         return True
     return True
 
@@ -1145,7 +1157,7 @@ async def handle_control(request):
             save_state()
             return web.json_response({"success": True, "sleep_until": bucket["sleep_until"]})
         if is_admin and target != "browser":
-            await control_target(target, action, volume=body.get("volume"))
+            await control_target(target, action, volume=body.get("volume"), position=body.get("position"))
         return web.json_response({"success": True})
     except Exception as e:
         return web.json_response({"success": False, "message": str(e)}, status=500)
@@ -1167,7 +1179,7 @@ async def stream_ffmpeg_mp3(request, src_url):
             if not chunk:
                 break
             await resp.write(chunk)
-    except (ConnectionResetError, asyncio.CancelledError):
+    except (ConnectionError, ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
         pass
     finally:
         try:
@@ -1314,7 +1326,7 @@ async def _stream_video_ffmpeg(request, info, vid):
             if not chunk:
                 break
             await resp.write(chunk)
-    except (ConnectionResetError, asyncio.CancelledError):
+    except (ConnectionError, ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
         pass
     finally:
         try:
@@ -1984,9 +1996,104 @@ async def _stream_local_range(request, full_path, default_mime):
                     break
                 await resp.write(chunk)
                 rem -= len(chunk)
-    except (ConnectionResetError, asyncio.CancelledError):
+    except (ConnectionError, ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
         pass
     return resp
+
+
+_TRANSCODE_CACHE_DIR = "/tmp/tbv_media_cache"
+_TRANSCODE_LOCKS = {}
+_CODEC_CACHE = {}
+
+def _probe_stream_codec(full_path):
+    st = os.stat(full_path)
+    key = (full_path, st.st_size, int(st.st_mtime))
+    if key in _CODEC_CACHE:
+        return _CODEC_CACHE[key]
+    if len(_CODEC_CACHE) > 2000:
+        _CODEC_CACHE.clear()
+    out = subprocess.check_output(
+        ["ffprobe", "-v", "quiet", "-select_streams", "a:0",
+         "-show_entries", "stream=codec_name,channels", "-of", "json", full_path],
+        timeout=5, stderr=subprocess.DEVNULL
+    )
+    data = json.loads(out.decode("utf-8", errors="ignore") or "{}")
+    st0 = (data.get("streams") or [{}])[0]
+    res = {
+        "codec": str(st0.get("codec_name") or "").lower(),
+        "channels": int(st0.get("channels") or 0),
+    }
+    _CODEC_CACHE[key] = res
+    return res
+
+def _prune_transcode_cache(max_files=6):
+    try:
+        if not os.path.isdir(_TRANSCODE_CACHE_DIR):
+            return
+        files = []
+        for fn in os.listdir(_TRANSCODE_CACHE_DIR):
+            fp = os.path.join(_TRANSCODE_CACHE_DIR, fn)
+            if os.path.isfile(fp) and not fn.endswith(".tmp"):
+                try:
+                    files.append((os.path.getmtime(fp), fp))
+                except OSError:
+                    pass
+        files.sort(reverse=True)
+        for _, fp in files[max_files:]:
+            try:
+                os.remove(fp)
+            except OSError:
+                pass
+    except Exception:
+        pass
+
+async def _get_or_transcode_cached(full_path, out_fmt="wav"):
+    os.makedirs(_TRANSCODE_CACHE_DIR, exist_ok=True)
+    st = os.stat(full_path)
+    h = hashlib.md5(f"{full_path}|{st.st_size}|{int(st.st_mtime)}|{out_fmt}".encode("utf-8")).hexdigest()
+    ext = out_fmt if out_fmt in ("wav", "flac", "mp3") else "wav"
+    final_path = os.path.join(_TRANSCODE_CACHE_DIR, f"{h}.{ext}")
+    if os.path.isfile(final_path) and os.path.getsize(final_path) > 1024:
+        try:
+            os.utime(final_path, None)
+        except OSError:
+            pass
+        return final_path
+
+    lock = _TRANSCODE_LOCKS.setdefault(h, asyncio.Lock())
+    async with lock:
+        if os.path.isfile(final_path) and os.path.getsize(final_path) > 1024:
+            return final_path
+        tmp_path = final_path + ".tmp"
+        if ext == "wav":
+            cmd = [
+                "ffmpeg", "-nostdin", "-y", "-i", full_path, "-vn",
+                "-ac", "2", "-c:a", "pcm_s16le", "-f", "wav", tmp_path
+            ]
+        elif ext == "flac":
+            cmd = [
+                "ffmpeg", "-nostdin", "-y", "-i", full_path, "-vn",
+                "-ac", "2", "-c:a", "flac", "-f", "flac", tmp_path
+            ]
+        else:
+            cmd = [
+                "ffmpeg", "-nostdin", "-y", "-i", full_path, "-vn",
+                "-ac", "2", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "320k", "-f", "mp3", tmp_path
+            ]
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL
+        )
+        rc = await proc.wait()
+        if rc != 0 or not os.path.isfile(tmp_path) or os.path.getsize(tmp_path) < 1024:
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except OSError:
+                pass
+            raise RuntimeError(f"ffmpeg exit {rc}")
+        os.replace(tmp_path, final_path)
+        _prune_transcode_cache(max_files=6)
+        return final_path
 
 
 async def handle_stream_nas(request):
@@ -2000,7 +2107,15 @@ async def handle_stream_nas(request):
     if not src:
         return web.Response(status=404, text="NAS source not found")
 
-    is_mp3 = rel.lower().endswith(".mp3")
+    ext = os.path.splitext(rel)[1].lower()
+    req_ext = os.path.splitext(request.path)[1].lower() or ".mp3"
+    is_mp3 = (ext == ".mp3")
+    mime_map = {
+        ".wav": "audio/wav",
+        ".flac": "audio/flac",
+        ".m4a": "audio/mp4",
+        ".mp3": "audio/mpeg",
+    }
     if src.get("kind") == "local":
         try:
             full_path, _ = _local_safe_join(src["path"], rel)
@@ -2008,31 +2123,38 @@ async def handle_stream_nas(request):
             return web.Response(status=400, text=str(e))
         if not os.path.isfile(full_path):
             return web.Response(status=404, text="Local file not found")
-        if is_mp3:
-            return await _stream_local_range(request, full_path, "audio/mpeg")
-        # Non-MP3 lossless (FLAC/WAV/M4A) -> transcode on-the-fly to 320k MP3 for universal MPD/Cast/iOS playback
-        resp = web.StreamResponse(status=200, headers={"Content-Type": "audio/mpeg", "Cache-Control": "no-store"})
-        await resp.prepare(request)
-        proc = await asyncio.create_subprocess_exec(
-            "ffmpeg", "-i", full_path, "-vn", "-c:a", "libmp3lame", "-b:a", "320k", "-ar", "44100", "-ac", "2",
-            "-f", "mp3", "pipe:1",
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
-        )
+
+        # Probe codec/channels (cached in RAM) so standard 2ch Lossless WAV/FLAC/M4A/MP3 stream 100% bit-perfect raw (0% CPU, zero MP3 compression).
+        # Only DTS 5.1/6.1, >2ch surround, or exotic formats (APE/DSF/WMA...) are decoded once to Lossless WAV/FLAC cache in /tmp/tbv_media_cache/.
         try:
-            while True:
-                chunk = await proc.stdout.read(32768)
-                if not chunk:
-                    break
-                await resp.write(chunk)
-        except (ConnectionResetError, asyncio.CancelledError):
-            pass
-        finally:
-            try:
-                proc.kill()
-                await proc.wait()
-            except Exception:
-                pass
-        return resp
+            info = await asyncio.to_thread(_probe_stream_codec, full_path)
+        except Exception:
+            info = {"codec": "", "channels": 0}
+        codec = info.get("codec", "")
+        channels = info.get("channels", 0)
+
+        direct_ok = False
+        if ext == req_ext:
+            if ext == ".wav" and codec.startswith("pcm_") and (0 < channels <= 2):
+                direct_ok = True
+            elif ext == ".flac" and codec == "flac" and (0 < channels <= 2):
+                direct_ok = True
+            elif ext == ".m4a" and codec in ("aac", "alac") and (0 < channels <= 2):
+                direct_ok = True
+            elif ext == ".mp3" and (channels <= 2):
+                direct_ok = True
+
+        if direct_ok:
+            return await _stream_local_range(request, full_path, mime_map.get(ext, "application/octet-stream"))
+
+        out_fmt = "flac" if req_ext == ".flac" else ("mp3" if req_ext == ".mp3" else "wav")
+        out_mime = mime_map.get("." + out_fmt, "audio/wav")
+        try:
+            cache_file = await _get_or_transcode_cached(full_path, out_fmt=out_fmt)
+            return await _stream_local_range(request, cache_file, out_mime)
+        except Exception as e:
+            print(f"[TBV Media] Cached lossless decode error ({rel}): {e}", flush=True)
+            return web.Response(status=500, text="Decode failed")
 
     # SMB source (v1.3.4 concurrent-safe: never reset connection cache on read!)
     try:
@@ -2048,10 +2170,12 @@ async def handle_stream_nas(request):
         print(f"[TBV Media] NAS open error ({rel}): {e}", flush=True)
         return web.Response(status=404, text="NAS file not found")
 
-    resp = web.StreamResponse(status=200, headers={"Content-Type": "audio/mpeg", "Cache-Control": "no-store"})
+    smb_direct = (ext == req_ext and ext in (".wav", ".flac", ".m4a", ".mp3"))
+    smb_mime = mime_map.get(req_ext, "audio/mpeg")
+    resp = web.StreamResponse(status=200, headers={"Content-Type": smb_mime, "Cache-Control": "no-store"})
     await resp.prepare(request)
 
-    if is_mp3:
+    if smb_direct:
         try:
             while True:
                 chunk = await asyncio.to_thread(fobj.read, 65536)
@@ -2100,7 +2224,7 @@ async def handle_stream_nas(request):
             if not out_chunk:
                 break
             await resp.write(out_chunk)
-    except (ConnectionResetError, asyncio.CancelledError):
+    except (ConnectionError, ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
         pass
     finally:
         feeder.cancel()
@@ -2145,7 +2269,7 @@ async def handle_stream_nas_video(request):
             if not chunk:
                 break
             await resp.write(chunk)
-    except (ConnectionResetError, asyncio.CancelledError):
+    except (ConnectionError, ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
         pass
     finally:
         try:
@@ -2217,8 +2341,11 @@ app.router.add_get("/api/nas/search", handle_nas_search)
 app.router.add_get("/api/nas/probe", handle_nas_probe)
 app.router.add_post("/api/nas/play-folder", handle_nas_play_folder)
 app.router.add_get("/stream/nas.mp3", handle_stream_nas)
+app.router.add_get("/stream/nas.wav", handle_stream_nas)
+app.router.add_get("/stream/nas.flac", handle_stream_nas)
+app.router.add_get("/stream/nas.m4a", handle_stream_nas)
 app.router.add_get("/stream/nas-video", handle_stream_nas_video)
 
 if __name__ == "__main__":
-    print(f"[TBV Media v2.0.9] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
+    print(f"[TBV Media v2.1.1] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
     web.run_app(app, host="0.0.0.0", port=PORT)
