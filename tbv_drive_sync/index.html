@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>TBV Drive Sync</title>
+  <script>
+    (function () {
+      function resolveTbvTheme() {
+        try {
+          var pref = localStorage.getItem('tbv_theme') || 'dark';
+          if (pref === 'light') return 'light';
+          if (pref === 'auto') {
+            return (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+          }
+        } catch (e) {}
+        return 'dark';
+      }
+      document.documentElement.setAttribute('data-theme', resolveTbvTheme());
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #080c14; --card: #111827; --card2: #182235;
+      --border: rgba(148,163,184,0.18); --accent: #38bdf8;
+      --pink: #ff2d55; --green: #22c55e; --text: #f8fafc; --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); padding: 8px; font-size: 13px;
+    }
+    .wrap { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+    .head { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 4px 2px; flex-wrap: wrap; }
+    .brand { font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 6px; }
+    .head-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .stat-box { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; min-width: 0; }
+    .stat-label { font-size: 10.5px; color: var(--muted); font-weight: 700; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .stat-val { font-size: 15px; font-weight: 800; margin-top: 2px; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .stat-sub { font-size: 10.5px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .sec-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .sec-title { font-size: 12.5px; font-weight: 800; color: var(--accent); }
+    label { font-size: 11.5px; font-weight: 700; color: #cbd5e1; display: block; margin-bottom: 4px; }
+    input, select, textarea {
+      width: 100%; background: #0b1120; color: #fff; border: 1px solid var(--border);
+      border-radius: 9px; padding: 9px 10px; font-size: 13px; outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+    .form-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+    .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .btn {
+      border: 1px solid var(--border); background: var(--card2); color: #fff;
+      border-radius: 8px; padding: 7px 11px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .btn.sm { padding: 4px 9px; font-size: 11px; border-radius: 7px; }
+    .btn.primary { background: linear-gradient(135deg, #0284c7, #38bdf8); border-color: #38bdf8; color: #04101a; }
+    .btn.danger { background: var(--pink); border-color: var(--pink); color: #fff; }
+    .btn.ok { background: var(--green); border-color: var(--green); color: #052e16; padding: 10px 14px; font-size: 13px; width: 100%; }
+    .dir-list {
+      display: flex; flex-wrap: wrap; gap: 5px; max-height: 130px; overflow-y: auto;
+      padding: 6px; background: #0b1120; border: 1px solid var(--border); border-radius: 9px;
+    }
+    .dir-chip { padding: 5px 8px; border-radius: 7px; background: var(--card2); border: 1px solid var(--border); font-size: 11.5px; cursor: pointer; color: #e2e8f0; }
+    .dir-chip:hover { border-color: var(--accent); }
+    .logbox {
+      background: #050810; border: 1px solid var(--border); border-radius: 10px;
+      padding: 9px; font-family: Consolas, "Fira Code", monospace; font-size: 11px; line-height: 1.45; color: #cbd5e1;
+      height: 280px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+    }
+    .logbox.expanded { height: 520px; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800; white-space: nowrap; }
+    .badge.run { background: rgba(34,197,94,0.2); color: #4ade80; }
+    .badge.idle { background: rgba(148,163,184,0.2); color: #cbd5e1; }
+    .badge.qcnt { background: rgba(56,189,248,0.18); color: #38bdf8; }
+    .queue-list { display: flex; flex-direction: column; gap: 6px; }
+    .q-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: #0b1120; border: 1px solid var(--border); border-radius: 9px; padding: 7px 10px; font-size: 11.5px;
+    }
+    .q-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+    .q-dest { font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .q-sub { font-size: 10.5px; color: var(--muted); font-family: Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .q-del { border: 1px solid rgba(255,45,85,0.4); background: rgba(255,45,85,0.14); color: #fb7185; border-radius: 6px; padding: 3px 8px; font-size: 11px; font-weight: 800; cursor: pointer; }
+    .guide-box {
+      background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.25);
+      border-radius: 9px; padding: 9px 11px; font-size: 11.5px; line-height: 1.55; color: var(--text);
+    }
+    .guide-box code { background: rgba(0,0,0,0.35); padding: 1px 5px; border-radius: 4px; color: #38bdf8; }
+    .toast {
+      position: fixed; top: 10px; right: 10px; background: #1e293b; border: 1px solid var(--accent);
+      color: #fff; padding: 8px 12px; border-radius: 9px; font-size: 12px; font-weight: 700; display: none; z-index: 99;
+    }
+    @media (min-width: 720px) {
+      body { padding: 14px; }
+      .form-grid { grid-template-columns: 1fr 1fr; gap: 12px; }
+      .btn.ok { width: auto; min-width: 220px; }
+    }
+    html[data-theme="light"] {
+      --bg: #edf2f8; --card: #ffffff; --card2: #f1f5f9; --border: #b4c2d4;
+      --accent: #0369a1; --pink: #e11d48; --green: #059669; --text: #0b1220; --muted: #475569;
+    }
+    html[data-theme="light"] input, html[data-theme="light"] select, html[data-theme="light"] textarea { background: #fff; color: #0b1220; border-color: #9eb0c7; }
+    html[data-theme="light"] .btn { background: #f1f5f9; color: #0b1220; border-color: #b4c2d4; }
+    html[data-theme="light"] .btn.primary { background: linear-gradient(135deg, #0284c7, #38bdf8); color: #fff; }
+    html[data-theme="light"] .btn.ok { background: #059669; color: #fff; }
+    html[data-theme="light"] .dir-list, html[data-theme="light"] .q-item { background: #f8fafc; }
+    html[data-theme="light"] .dir-chip { background: #fff; color: #0b1220; }
+    html[data-theme="light"] .guide-box code { background: #e2e8f0; color: #0369a1; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <div class="brand">☁️ TBV Drive Sync <span style="font-size:11px;color:var(--muted);font-weight:600;">v2.0 • 24/7</span></div>
+      <div class="head-acts">
+        <button class="btn sm primary" onclick="toggleSettingsBox()">⚙️ Cài đặt Drive &amp; NAS</button>
+        <button class="btn sm" onclick="loadStorage()">🔄 Dung lượng</button>
+        <button class="btn sm" onclick="toggleTheme()">🌓 Sáng/Tối</button>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat-box">
+        <div class="stat-label">☁️ Google Drive của bạn</div>
+        <div class="stat-val" id="gdFree">Đang kiểm tra...</div>
+        <div class="stat-sub" id="gdSub">—</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label" id="nasStatLabel">💾 Kho lưu trữ đích</div>
+        <div class="stat-val" id="nasFree">Đang kiểm tra...</div>
+        <div class="stat-sub" id="nasSub">—</div>
+      </div>
+    </div>
+
+    <!-- PANEL CÀI ĐẶT GOOGLE DRIVE & KHO NAS -->
+    <div class="card" id="settingsBox" style="display:none;border-color:rgba(56,189,248,0.45);">
+      <div class="sec-row">
+        <b style="color:var(--accent);font-size:13.5px;">⚙️ Cài đặt Google Drive &amp; Kho lưu trữ (NAS / HA)</b>
+        <button class="btn sm" onclick="toggleSettingsBox(false)">✕ Đóng</button>
+      </div>
+
+      <!-- 1. Google Drive -->
+      <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+        <b style="font-size:12.5px;">1. ☁️ Gắn tài khoản Google Drive của bạn (chỉ làm 1 lần)</b>
+        <div class="guide-box">
+          <b>Hướng dẫn nhanh 30 giây:</b><br>
+          • <b>Bước 1:</b> Trên máy tính Windows/Mac, tải <b>rclone</b> (<code>rclone.org/downloads</code>) rồi mở CMD/PowerShell gõ:<br>
+          &nbsp;&nbsp;<code>rclone authorize "drive"</code> → đăng nhập Google trên trình duyệt vừa hiện.<br>
+          • <b>Bước 2:</b> Copy đoạn mã JSON <code>{"access_token":...}</code> (hoặc dán nguyên nội dung file <code>rclone.conf</code> nếu đã có sẵn) vào ô bên dưới và bấm <b>Lưu &amp; Kiểm tra</b>.
+        </div>
+        <textarea id="cfgText" rows="4" placeholder='Dán Token JSON {"access_token":"..."} hoặc toàn bộ nội dung file rclone.conf ([gdrive]...)'></textarea>
+        <div class="row">
+          <button class="btn primary" onclick="saveRcloneCfg()">💾 Lưu &amp; Kiểm tra kết nối Drive</button>
+          <button class="btn danger" onclick="disconnectDrive()">🗑️ Ngắt Google Drive</button>
+        </div>
+      </div>
+
+      <!-- 2. Kho lưu trữ đích / NAS SMB -->
+      <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+        <b style="font-size:12.5px;">2. 💾 Quản lý Kho lưu trữ / NAS SMB mạng LAN</b>
+        <div style="font-size:11.5px;color:var(--muted);">
+          Mặc định đã có sẵn <b>/media</b> (tải về đây là <b>TBV Media</b> phát được ngay, gồm cả ổ NAS gắn trong HA Storage) và <b>/share</b>. Bạn có thể thêm thêm nhiều ổ <b>NAS SMB</b> bên ngoài:
+        </div>
+        <div class="queue-list" id="destManageList"></div>
+        <div style="border-top:1px dashed var(--border);padding-top:8px;display:flex;flex-direction:column;gap:8px;">
+          <div class="row">
+            <span style="font-size:12px;font-weight:700;">➕ Thêm kho mới:</span>
+            <select id="newDestKind" style="width:auto;min-width:190px;padding:6px 9px;" onchange="renderNewDestFields()">
+              <option value="smb">🌐 NAS SMB (Mạng LAN)</option>
+              <option value="local">📂 Thư mục cục bộ trên HA</option>
+            </select>
+          </div>
+          <div id="newDestFields" class="form-grid"></div>
+          <div class="row">
+            <button class="btn primary" onclick="addDestination()">🔌 Kiểm tra &amp; Thêm kho lưu trữ</button>
+            <span id="destAddMsg" style="font-size:11.5px;color:var(--accent);"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- FORM TẢI CHÍNH -->
+    <div class="card">
+      <div>
+        <div class="sec-row" style="margin-bottom:5px;">
+          <span class="sec-title">1. Link Google Drive nguồn</span>
+          <button class="btn sm" onclick="inspectLink()">🔍 Xem bên trong</button>
+        </div>
+        <textarea id="srcLink" rows="2" placeholder="Dán 1 hoặc nhiều link Google Drive (mỗi link 1 dòng) — đang tải vẫn dán thêm vào hàng đợi được"></textarea>
+      </div>
+      <div id="inspectOut" style="font-size:11.5px;color:#cbd5e1;display:none;background:#0b1120;padding:8px;border-radius:9px;border:1px solid var(--border);max-height:160px;overflow-y:auto;"></div>
+
+      <div class="form-grid">
+        <div>
+          <label>2. Chế độ lưu</label>
+          <select id="modeSel" onchange="setMode(this.value)">
+            <option value="nas">💾 Tải vào Kho lưu trữ (Media HA / NAS SMB)</option>
+            <option value="gdrive">☁️ Copy sang Google Drive của tôi (750GB/ngày)</option>
+          </select>
+        </div>
+        <div>
+          <label>3. Lọc loại file muốn copy / tải</label>
+          <select id="filterSel">
+            <option value="media_safe">🛡️ Cả Nhạc + Phim (An toàn — tự chặn virus)</option>
+            <option value="music">🎵 Chỉ file nhạc (.wav, .flac, .mp3, .m4a...)</option>
+            <option value="video">🎬 Chỉ file phim / video (.mp4, .mkv, .srt...)</option>
+            <option value="no_exe">🛡️ Tất cả trừ file chạy/virus (.exe, .bat...)</option>
+            <option value="all">📦 Tất cả file (giữ nguyên cấu trúc gốc)</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="boxGdrive" style="display:none;">
+        <label>Tên thư mục lưu trong Google Drive (My Drive / ...)</label>
+        <input id="gdriveDest" value="Kho_Nhac_Moi" placeholder="VD: Kho_Nhac_Lossless">
+      </div>
+
+      <div id="boxNas" style="display:flex;flex-direction:column;gap:8px;">
+        <div>
+          <label>Chọn Kho lưu trữ đích (HA Media / Share / NAS SMB)</label>
+          <select id="destSel" onchange="onDestChange()"></select>
+        </div>
+        <div class="sec-row">
+          <span style="font-size:11.5px;font-weight:700;color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Đích: <code id="nasCurPath">/media</code></span>
+          <div class="row" style="flex-wrap:nowrap;">
+            <button class="btn sm" onclick="nasUp()">⬅ Lên</button>
+            <button class="btn sm" onclick="mkdirNas()">📁 Tạo thư mục</button>
+          </div>
+        </div>
+        <div class="dir-list" id="nasDirList"></div>
+        <div>
+          <label>Thư mục con mới (để trống nếu lưu thẳng vào thư mục trên)</label>
+          <input id="nasSubInput" placeholder="VD: Nhac_Lossless_Moi (không bắt buộc)">
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:2px;">
+        <button class="btn ok" id="startBtn" onclick="startJob()" style="flex:1;">🚀 Bắt đầu chạy ngầm 24/7</button>
+        <button class="btn danger" id="stopBtn" onclick="stopJob()" style="display:none;padding:10px 14px;">⏹ Dừng hiện tại</button>
+      </div>
+    </div>
+
+    <div class="card" id="queueCard" style="display:none;">
+      <div class="sec-row">
+        <div class="row" style="gap:6px;">
+          <b style="font-size:13px;">📋 Hàng đợi chờ tải</b>
+          <span class="badge qcnt" id="queueBadge">0 link</span>
+        </div>
+        <button class="btn sm" onclick="clearQueue()">🗑️ Xóa hết</button>
+      </div>
+      <div class="queue-list" id="queueList"></div>
+    </div>
+
+    <div class="card">
+      <div class="sec-row">
+        <div class="row" style="gap:6px;">
+          <b style="font-size:13px;">📊 Tiến độ trực tiếp</b>
+          <span class="badge idle" id="jobBadge">ĐANG RẢNH</span>
+        </div>
+        <button class="btn sm" id="expandLogBtn" onclick="toggleExpandLog()">⤢ Phóng to</button>
+      </div>
+      <div id="jobMeta" style="font-size:11.5px;color:var(--muted);line-height:1.4;">Chưa có tác vụ nào đang chạy. Đóng trình duyệt hay tắt điện thoại, Home Assistant vẫn tải ngầm 24/7.</div>
+      <div class="logbox" id="logBox">Sẵn sàng...</div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script>
+    let curMode = 'nas';
+    let destinations = [];
+    let activeDestId = '';
+    let nasPath = '';
+    let isRunningNow = false;
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+    function fmtBytes(b) {
+      const n = Number(b || 0);
+      if (!n) return '0 B';
+      const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+      const i = Math.min(u.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+      return (n / Math.pow(1024, i)).toFixed(1) + ' ' + u[i];
+    }
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(window._tt);
+      window._tt = setTimeout(() => el.style.display = 'none', 3200);
+    }
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', cur);
+      try { localStorage.setItem('tbv_theme', cur); } catch (e) {}
+    }
+    function toggleSettingsBox(force) {
+      const b = document.getElementById('settingsBox');
+      const show = typeof force === 'boolean' ? force : (b.style.display === 'none');
+      b.style.display = show ? 'flex' : 'none';
+      if (show) renderNewDestFields();
+    }
+    function toggleExpandLog() {
+      const lb = document.getElementById('logBox');
+      const btn = document.getElementById('expandLogBtn');
+      const ex = lb.classList.toggle('expanded');
+      btn.textContent = ex ? '⤡ Thu gọn' : '⤢ Phóng to';
+    }
+    function setMode(m) {
+      curMode = m;
+      document.getElementById('boxGdrive').style.display = m === 'gdrive' ? 'block' : 'none';
+      document.getElementById('boxNas').style.display = m === 'nas' ? 'flex' : 'none';
+      if (m === 'nas') loadNasDirs(nasPath);
+    }
+    function renderNewDestFields() {
+      const k = document.getElementById('newDestKind').value;
+      const box = document.getElementById('newDestFields');
+      if (k === 'local') {
+        box.innerHTML = `
+          <div><label>Tên hiển thị</label><input id="ndName" placeholder="VD: Ổ USB Ngoài"></div>
+          <div><label>Đường dẫn thư mục</label><input id="ndPath" placeholder="/media/usb_music"></div>`;
+      } else {
+        box.innerHTML = `
+          <div><label>Tên hiển thị</label><input id="ndName" placeholder="VD: NAS Phòng Khách"></div>
+          <div><label>IP máy chủ NAS</label><input id="ndHost" placeholder="192.168.1.50"></div>
+          <div><label>Tên thư mục Share</label><input id="ndShare" placeholder="Nas"></div>
+          <div><label>Thư mục con (tùy chọn)</label><input id="ndSub" placeholder="NHAC"></div>
+          <div><label>Tài khoản SMB</label><input id="ndUser" placeholder="admin"></div>
+          <div><label>Mật khẩu SMB</label><input id="ndPass" type="password" placeholder="Mật khẩu"></div>`;
+      }
+    }
+    async function loadDestinations() {
+      try {
+        const r = await fetch('./api/destinations');
+        const d = await r.json();
+        if (!d.success) return;
+        destinations = d.destinations || [];
+        if (!activeDestId || !destinations.some(x => x.id === activeDestId)) {
+          activeDestId = destinations.length ? destinations[0].id : '';
+        }
+        const sel = document.getElementById('destSel');
+        sel.innerHTML = destinations.map(x => `<option value="${esc(x.id)}" ${x.id === activeDestId ? 'selected' : ''}>${x.kind === 'smb' ? '🌐' : '💾'} ${esc(x.name)}</option>`).join('');
+        const mList = document.getElementById('destManageList');
+        mList.innerHTML = destinations.map(x => `
+          <div class="q-item">
+            <div class="q-info">
+              <div class="q-dest">${x.kind === 'smb' ? '🌐' : '💾'} ${esc(x.name)} ${x.builtin ? '<span style="font-size:10px;color:var(--accent);">(Mặc định HA)</span>' : ''}</div>
+              <div class="q-sub">${x.kind === 'smb' ? esc('\\\\' + x.host + '\\' + x.share + (x.subfolder ? '\\' + x.subfolder : '')) : esc(x.path)}</div>
+            </div>
+            ${x.builtin ? '' : `<button class="q-del" onclick="deleteDestination('${esc(x.id)}')">🗑️ Xóa</button>`}
+          </div>`).join('');
+      } catch (e) {}
+    }
+    function onDestChange() {
+      activeDestId = document.getElementById('destSel').value;
+      nasPath = '';
+      loadNasDirs('');
+      loadStorage();
+    }
+    async function addDestination() {
+      const k = document.getElementById('newDestKind').value;
+      const msg = document.getElementById('destAddMsg');
+      msg.textContent = '⏳ Đang kiểm tra kết nối...';
+      const payload = { kind: k, name: document.getElementById('ndName')?.value.trim() || '' };
+      if (k === 'local') {
+        payload.path = document.getElementById('ndPath')?.value.trim() || '';
+      } else {
+        payload.host = document.getElementById('ndHost')?.value.trim() || '';
+        payload.share = document.getElementById('ndShare')?.value.trim() || '';
+        payload.subfolder = document.getElementById('ndSub')?.value.trim() || '';
+        payload.user = document.getElementById('ndUser')?.value.trim() || '';
+        payload.pass = document.getElementById('ndPass')?.value || '';
+      }
+      try {
+        const r = await fetch('./api/destinations/add', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+        const d = await r.json();
+        msg.textContent = d.message || '';
+        if (d.success) {
+          activeDestId = d.added_id || activeDestId;
+          nasPath = '';
+          await loadDestinations();
+          await loadNasDirs('');
+          loadStorage();
+          toast('✅ ' + d.message);
+        }
+      } catch (e) { msg.textContent = '❌ Lỗi kết nối!'; }
+    }
+    async function deleteDestination(id) {
+      if (!confirm('Xóa kho lưu trữ này?')) return;
+      const r = await fetch('./api/destinations/delete', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ id }) });
+      const d = await r.json();
+      if (d.success) {
+        await loadDestinations();
+        await loadNasDirs('');
+        toast('🗑️ Đã xóa kho lưu trữ');
+      }
+    }
+    async function loadStorage() {
+      try {
+        const r = await fetch('./api/storage?dest_id=' + encodeURIComponent(activeDestId));
+        const d = await r.json();
+        if (d.gdrive && d.gdrive.ok) {
+          document.getElementById('gdFree').textContent = 'Trống ' + fmtBytes(d.gdrive.free);
+          document.getElementById('gdSub').textContent = `Dùng ${fmtBytes(d.gdrive.used)} / ${fmtBytes(d.gdrive.total)}`;
+        } else if (d.gdrive && !d.gdrive.configured) {
+          document.getElementById('gdFree').textContent = 'Chưa gắn Drive';
+          document.getElementById('gdSub').textContent = 'Bấm ⚙️ Cài đặt Drive & NAS ở góc trên';
+        } else {
+          document.getElementById('gdFree').textContent = 'Lỗi kết nối';
+          document.getElementById('gdSub').textContent = (d.gdrive && d.gdrive.error) ? d.gdrive.error.slice(0, 60) : 'Kiểm tra lại token';
+        }
+        document.getElementById('nasStatLabel').textContent = '💾 ' + (d.nas?.label || 'Kho đích');
+        if (d.nas && d.nas.ok) {
+          if (d.nas.smb_no_about) {
+            document.getElementById('nasFree').textContent = 'SMB Sẵn sàng';
+            document.getElementById('nasSub').textContent = d.nas.root || '';
+          } else {
+            document.getElementById('nasFree').textContent = 'Trống ' + fmtBytes(d.nas.free);
+            document.getElementById('nasSub').textContent = `Dùng ${fmtBytes(d.nas.used)} / ${fmtBytes(d.nas.total)}`;
+          }
+        } else {
+          document.getElementById('nasFree').textContent = 'Không đọc được';
+          document.getElementById('nasSub').textContent = d.nas?.error || '—';
+        }
+      } catch (e) {}
+    }
+    async function saveRcloneCfg() {
+      const content = document.getElementById('cfgText').value.trim();
+      if (!content) return toast('⚠️ Hãy dán Token JSON hoặc file rclone.conf!');
+      toast('⏳ Đang lưu & kiểm tra kết nối Google Drive...');
+      const r = await fetch('./api/rclone-config', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ content }) });
+      const d = await r.json();
+      toast((d.success ? '✅ ' : '⚠️ ') + (d.message || ''));
+      if (d.success) {
+        document.getElementById('cfgText').value = '';
+        loadStorage();
+      }
+    }
+    async function disconnectDrive() {
+      if (!confirm('Ngắt kết nối tài khoản Google Drive hiện tại?')) return;
+      const r = await fetch('./api/rclone-disconnect', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+      const d = await r.json();
+      toast('🗑️ ' + (d.message || 'Đã ngắt'));
+      loadStorage();
+    }
+    async function loadNasDirs(rel) {
+      try {
+        const r = await fetch(`./api/nas/dirs?dest_id=${encodeURIComponent(activeDestId)}&path=${encodeURIComponent(rel || '')}`);
+        const d = await r.json();
+        if (!d.success) {
+          document.getElementById('nasDirList').innerHTML = `<span style="font-size:11px;color:#fb7185;">⚠️ ${esc(d.message)}</span>`;
+          return;
+        }
+        nasPath = d.path || '';
+        document.getElementById('nasCurPath').textContent = (d.root_label || '') + (nasPath ? ' / ' + nasPath : '');
+        const box = document.getElementById('nasDirList');
+        if (!d.dirs || !d.dirs.length) {
+          box.innerHTML = '<span style="font-size:11px;color:var(--muted);">Chưa có thư mục con (sẽ lưu thẳng vào đây)</span>';
+          return;
+        }
+        box.innerHTML = d.dirs.map(nm => {
+          const next = nasPath ? (nasPath + '/' + nm) : nm;
+          return `<span class="dir-chip" onclick="loadNasDirs('${esc(next)}')">📁 ${esc(nm)}</span>`;
+        }).join('');
+      } catch (e) {}
+    }
+    function nasUp() {
+      if (!nasPath) return;
+      const parts = nasPath.split('/');
+      parts.pop();
+      loadNasDirs(parts.join('/'));
+    }
+    async function mkdirNas() {
+      const name = prompt('Nhập tên thư mục mới:');
+      if (!name) return;
+      const r = await fetch('./api/nas/mkdir', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ dest_id: activeDestId, parent: nasPath, name })
+      });
+      const d = await r.json();
+      if (d.success) {
+        toast('✅ Đã tạo thư mục: ' + name);
+        loadNasDirs(d.path);
+      } else {
+        toast('⚠️ ' + (d.message || 'Lỗi tạo thư mục'));
+      }
+    }
+    async function inspectLink() {
+      const link = document.getElementById('srcLink').value.trim();
+      if (!link) return toast('⚠️ Dán link Google Drive trước!');
+      const out = document.getElementById('inspectOut');
+      out.style.display = 'block';
+      out.innerHTML = '⏳ Đang kiểm tra nội dung trên Google Drive...';
+      try {
+        const r = await fetch('./api/inspect', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ link }) });
+        const d = await r.json();
+        if (!d.success) { out.innerHTML = '⚠️ ' + esc(d.message); return; }
+        const items = d.items || [];
+        out.innerHTML = `<b>Tìm thấy ${items.length} mục (ID: ${esc(d.id)}):</b><br>` +
+          items.slice(0, 40).map(x => `${x.IsDir ? '📁' : '📄'} ${esc(x.Name)} ${x.Size ? '(' + fmtBytes(x.Size) + ')' : ''}`).join('<br>');
+      } catch (e) { out.innerHTML = '❌ Lỗi kiểm tra!'; }
+    }
+    async function startJob() {
+      const raw = document.getElementById('srcLink').value.trim();
+      if (!raw) return toast('⚠️ Dán ít nhất 1 link Google Drive!');
+      const payload = {
+        link: raw,
+        mode: curMode,
+        filter: document.getElementById('filterSel').value,
+        gdrive_dest: document.getElementById('gdriveDest').value.trim(),
+        dest_id: activeDestId,
+        nas_path: nasPath,
+        nas_sub: document.getElementById('nasSubInput').value.trim(),
+      };
+      const r = await fetch('./api/start', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      const d = await r.json();
+      toast((d.success ? '✅ ' : '⚠️ ') + (d.message || ''));
+      if (d.success) {
+        document.getElementById('srcLink').value = '';
+        pollStatus();
+      }
+    }
+    async function removeQueueItem(qid) {
+      await fetch('./api/queue/remove', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ qid }) });
+      pollStatus();
+    }
+    async function clearQueue() {
+      if (!confirm('Xóa toàn bộ hàng đợi chờ tải?')) return;
+      await fetch('./api/queue/clear', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+      pollStatus();
+    }
+    async function stopJob() {
+      if (!confirm('Dừng tác vụ đang tải hiện tại?')) return;
+      await fetch('./api/stop', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ clear_queue: false }) });
+      toast('⏹ Đã gửi lệnh dừng...');
+      pollStatus();
+    }
+    async function pollStatus() {
+      try {
+        const r = await fetch('./api/status');
+        const d = await r.json();
+        if (!d.success) return;
+        isRunningNow = !!d.running;
+        const badge = document.getElementById('jobBadge');
+        badge.textContent = d.running ? 'ĐANG CHẠY 24/7' : 'ĐANG RẢNH';
+        badge.className = 'badge ' + (d.running ? 'run' : 'idle');
+        document.getElementById('stopBtn').style.display = d.running ? 'inline-block' : 'none';
+        document.getElementById('startBtn').textContent = d.running ? '➕ Thêm vào hàng đợi chờ tải' : '🚀 Bắt đầu chạy ngầm 24/7';
+        if (d.running) {
+          document.getElementById('jobMeta').innerHTML = `Đích: <b style="color:var(--accent);">${esc(d.dest)}</b> • ${esc(d.summary || 'Đang tải...')}`;
+        } else if (d.dest) {
+          document.getElementById('jobMeta').textContent = `Gần nhất: ${d.dest} (${d.returncode === 0 ? '✅ Hoàn tất' : '⏹ Đã dừng'})`;
+        }
+        const q = d.queue || [];
+        const qc = document.getElementById('queueCard');
+        if (q.length) {
+          qc.style.display = 'flex';
+          document.getElementById('queueBadge').textContent = q.length + ' link';
+          document.getElementById('queueList').innerHTML = q.map((x, idx) => `
+            <div class="q-item">
+              <div class="q-info">
+                <div class="q-dest">#${idx + 1} → ${esc(x.dest)}</div>
+                <div class="q-sub">ID: ${esc(x.source_id)} • Lọc: ${esc(x.filter)}</div>
+              </div>
+              <button class="q-del" onclick="removeQueueItem(${x.qid})">✕</button>
+            </div>`).join('');
+        } else {
+          qc.style.display = 'none';
+        }
+        const lb = document.getElementById('logBox');
+        if (d.logs && d.logs.length) {
+          const atBottom = lb.scrollHeight - lb.scrollTop - lb.clientHeight < 40;
+          lb.textContent = d.logs.join('\n');
+          if (atBottom) lb.scrollTop = lb.scrollHeight;
+        }
+      } catch (e) {}
+    }
+
+    (async () => {
+      await loadDestinations();
+      await loadNasDirs('');
+      loadStorage();
+      pollStatus();
+      setInterval(pollStatus, 2500);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+name: "TBV Drive Sync"
+version: "2.0.0"
+slug: "tbv_drive_sync"
+description: "Tải & đồng bộ nhạc Lossless, phim, dữ liệu từ Google Drive 24/7 (Hàng đợi nhiều link, lọc file an toàn, lưu vào Media HA, Share HA, NAS SMB hoặc copy sang Google Drive riêng)"
+url: "https://github.com/Tanbovo/tbv-ha-addons"
+arch:
+  - amd64
+  - aarch64
+startup: services
+boot: auto
+init: false
+ingress: true
+ingress_port: 8098
+panel_icon: "mdi:cloud-download"
+panel_title: "TBV Drive Sync"
+map:
+  - media:rw
+  - share:rw
+options:
+  transfers: 4
+  checkers: 8
+  tpslimit: 4
+schema:
+  transfers: int(1,16)?
+  checkers: int(1,32)?
+  tpslimit: int(1,20)?
