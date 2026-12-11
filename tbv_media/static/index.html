@@ -352,6 +352,34 @@
     .view-seg button.active { background: var(--accent); color: #fff; }
     [data-theme="light"] .s-acc { background: #ffffff; box-shadow: 0 2px 8px rgba(15,23,42,0.04); }
     [data-theme="light"] .sleep-pill.active { color: #e11d48; }
+    .eq-presets { display: flex; gap: 6px; flex-wrap: wrap; }
+    .eq-chip {
+      border: 1px solid var(--border); background: var(--bg); color: var(--text);
+      font-size: 11.5px; font-weight: 700; padding: 6px 11px; border-radius: 99px; cursor: pointer;
+      transition: all 0.15s;
+    }
+    .eq-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .eq-grid {
+      display: grid; grid-template-columns: repeat(10, minmax(26px, 1fr)); gap: 4px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px 6px 10px; overflow-x: auto;
+    }
+    .eq-col { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 26px; }
+    .eq-val { font-size: 10px; font-family: monospace; font-weight: 700; color: var(--cyan); min-height: 14px; }
+    .eq-slider-wrap {
+      height: 118px; width: 26px; display: flex; align-items: center; justify-content: center;
+      position: relative;
+    }
+    .eq-slider {
+      width: 110px; height: 22px; margin: 0; cursor: pointer;
+      transform: rotate(-90deg); accent-color: #ff2d55; touch-action: none;
+    }
+    .eq-hz { font-size: 10px; font-weight: 700; color: var(--muted); }
+    .eq-switch {
+      display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+      font-size: 13px; font-weight: 700; user-select: none;
+    }
+    .eq-switch input { width: 18px; height: 18px; accent-color: #ff2d55; cursor: pointer; }
   </style>
 </head>
 <body>
@@ -393,7 +421,7 @@
           <span id="volLabel" style="min-width:34px;">85%</span>
         </div>
       </div>
-      <audio id="browserAudio" controls style="display:none; width:100%; margin-top:4px;"></audio>
+      <audio id="browserAudio" crossorigin="anonymous" controls style="display:none; width:100%; margin-top:4px;"></audio>
     </div>
 
     <div id="discoverControls">
@@ -505,6 +533,292 @@
         ctrl('next');
       }
     });
+
+    // === 10-Band Pro Equalizer (Web Audio API + ALSA Sync) ===
+    const EQ_HZ = [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+    const EQ_LABELS = ['31', '63', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
+    const EQ_PRESETS = {
+      flat:     { name: 'Mặc định',         preamp: 0,  bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+      bolero:   { name: 'Bolero / Vocal',   preamp: -3, bands: [2, 3, 2, 1, 2, 4, 4, 3, 2, 1] },
+      bass:     { name: 'Tăng Bass',        preamp: -3, bands: [4, 4, 2, 0, -1, 0, 1, 2, 2, 1] },
+      acoustic: { name: 'Acoustic',         preamp: -3, bands: [2, 2, 1, 1, 2, 2, 3, 4, 4, 3] },
+      pop:      { name: 'Pop / Nhạc trẻ',   preamp: -3, bands: [2, 4, 3, 1, -1, 0, 2, 3, 4, 3] },
+      rock:     { name: 'Rock',             preamp: -4, bands: [5, 4, 2, 0, -1, 1, 3, 4, 5, 4] },
+      jazz:     { name: 'Jazz / Phòng trà', preamp: -2, bands: [3, 2, 1, 2, 1, 1, 2, 3, 3, 2] },
+      edm:      { name: 'Remix / EDM',      preamp: -4, bands: [6, 5, 3, 0, -2, 0, 2, 4, 5, 5] },
+    };
+    let eqState = (() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem('tbv_eq_v1') || 'null');
+        if (saved && Array.isArray(saved.bands) && saved.bands.length === 10) {
+          if (typeof saved.preamp !== 'number') saved.preamp = 0;
+          return saved;
+        }
+      } catch (e) {}
+      return { enabled: false, preset: 'flat', preamp: 0, bands: [0,0,0,0,0,0,0,0,0,0] };
+    })();
+    let eqAlsaAvailable = false;
+    let eqAudioCtx = null;
+    let eqFilters = [];
+    let eqBypassGain = null;
+    let eqWetGain = null;
+    let eqPreampGain = null;
+    let eqSyncTimer = null;
+
+    function ensureBrowserEqGraph() {
+      if (eqAudioCtx) {
+        if (eqAudioCtx.state === 'suspended') eqAudioCtx.resume().catch(() => {});
+        return;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      try {
+        eqAudioCtx = new AC();
+        const src = eqAudioCtx.createMediaElementSource(browserAudio);
+        eqBypassGain = eqAudioCtx.createGain();
+        eqWetGain = eqAudioCtx.createGain();
+        eqBypassGain.gain.value = eqState.enabled ? 0 : 1;
+        eqWetGain.gain.value = eqState.enabled ? 1 : 0;
+
+        // True Bypass path: straight from source to destination with zero filtering/compression
+        src.connect(eqBypassGain);
+        eqBypassGain.connect(eqAudioCtx.destination);
+
+        // Wet EQ path
+        eqFilters = EQ_HZ.map((hz, i) => {
+          const f = eqAudioCtx.createBiquadFilter();
+          f.type = i === 0 ? 'lowshelf' : (i === EQ_HZ.length - 1 ? 'highshelf' : 'peaking');
+          f.frequency.value = hz;
+          f.Q.value = 1.4;
+          f.gain.value = 0;
+          return f;
+        });
+        const comp = eqAudioCtx.createDynamicsCompressor();
+        comp.threshold.value = -1.5;
+        comp.knee.value = 12;
+        comp.ratio.value = 4;
+        comp.attack.value = 0.005;
+        comp.release.value = 0.15;
+        eqPreampGain = eqAudioCtx.createGain();
+        eqPreampGain.gain.value = 1;
+        src.connect(eqPreampGain);
+        let node = eqPreampGain;
+        for (const f of eqFilters) {
+          node.connect(f);
+          node = f;
+        }
+        node.connect(comp);
+        comp.connect(eqWetGain);
+        eqWetGain.connect(eqAudioCtx.destination);
+        applyBrowserEq();
+      } catch (e) {}
+    }
+
+    function applyBrowserEq() {
+      if (!eqFilters.length) return;
+      const now = eqAudioCtx ? eqAudioCtx.currentTime : 0;
+      const on = !!eqState.enabled;
+      if (eqBypassGain && eqWetGain) {
+        try {
+          eqBypassGain.gain.setTargetAtTime(on ? 0 : 1, now, 0.015);
+          eqWetGain.gain.setTargetAtTime(on ? 1 : 0, now, 0.015);
+        } catch (e) {
+          eqBypassGain.gain.value = on ? 0 : 1;
+          eqWetGain.gain.value = on ? 1 : 0;
+        }
+      }
+      if (eqPreampGain) {
+        const pDb = on ? Number(eqState.preamp || 0) : 0;
+        const lin = Math.pow(10, Math.max(-12, Math.min(6, pDb)) / 20);
+        try { eqPreampGain.gain.setTargetAtTime(lin, now, 0.015); }
+        catch (e) { eqPreampGain.gain.value = lin; }
+      }
+      for (let i = 0; i < eqFilters.length; i++) {
+        const g = on ? Number(eqState.bands[i] || 0) : 0;
+        try { eqFilters[i].gain.setTargetAtTime(g, now, 0.015); }
+        catch (e) { eqFilters[i].gain.value = g; }
+      }
+    }
+
+    browserAudio.addEventListener('play', () => {
+      if (eqState.enabled || eqAudioCtx) ensureBrowserEqGraph();
+    });
+
+    async function loadEqState() {
+      try {
+        const res = await fetch('./api/eq');
+        const data = await res.json();
+        if (data.success && data.eq) {
+          eqState = data.eq;
+          eqAlsaAvailable = !!data.alsa_available;
+          try { localStorage.setItem('tbv_eq_v1', JSON.stringify(eqState)); } catch (e) {}
+          applyBrowserEq();
+        }
+      } catch (e) {}
+    }
+
+    function syncEqToServer(immediate = false) {
+      try { localStorage.setItem('tbv_eq_v1', JSON.stringify(eqState)); } catch (e) {}
+      if (eqState.enabled && !browserAudio.paused && browserAudio.src) ensureBrowserEqGraph();
+      applyBrowserEq();
+      updateEqBadgeUi();
+      const send = async () => {
+        try {
+          const res = await fetch('./api/eq', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(eqState)
+          });
+          const data = await res.json();
+          if (data.success && typeof data.alsa_available === 'boolean') {
+            eqAlsaAvailable = data.alsa_available;
+          }
+        } catch (e) {}
+      };
+      clearTimeout(eqSyncTimer);
+      if (immediate) send();
+      else eqSyncTimer = setTimeout(send, 140);
+    }
+
+    function updateEqBadgeUi() {
+      const pill = document.getElementById('eqStatusPill');
+      if (pill) {
+        const pName = EQ_PRESETS[eqState.preset]?.name || 'Tự chỉnh';
+        pill.textContent = eqState.enabled ? `ĐANG BẬT • ${pName}` : 'ĐANG TẮT (Nguyên bản)';
+        pill.className = 'sleep-pill' + (eqState.enabled ? ' active' : '');
+      }
+      document.querySelectorAll('.eq-chip').forEach(b => {
+        b.classList.toggle('active', b.dataset.preset === eqState.preset);
+      });
+    }
+
+    function toggleEqEnabled(checked) {
+      eqState.enabled = !!checked;
+      if (eqState.enabled) ensureBrowserEqGraph();
+      syncEqToServer(true);
+      toast(eqState.enabled ? '🎛️ Đã bật Equalizer' : '🔊 Đã tắt Equalizer (Nguyên bản)');
+    }
+
+    function selectEqPreset(key) {
+      const p = EQ_PRESETS[key];
+      if (!p) return;
+      eqState.preset = key;
+      eqState.preamp = Number(p.preamp || 0);
+      eqState.bands = [...p.bands];
+      eqState.enabled = (key !== 'flat') ? true : eqState.enabled;
+      const chk = document.getElementById('eqEnableChk');
+      if (chk) chk.checked = eqState.enabled;
+      const pSl = document.getElementById('eqPreampSl');
+      const pLb = document.getElementById('eqPreampVal');
+      if (pSl) pSl.value = eqState.preamp;
+      if (pLb) pLb.textContent = (eqState.preamp > 0 ? '+' : '') + eqState.preamp + ' dB';
+      eqState.bands.forEach((v, i) => {
+        const sl = document.getElementById('eqSl_' + i);
+        const lb = document.getElementById('eqVal_' + i);
+        if (sl) sl.value = v;
+        if (lb) lb.textContent = (v > 0 ? '+' : '') + v;
+      });
+      if (eqState.enabled) ensureBrowserEqGraph();
+      syncEqToServer(true);
+    }
+
+    function onEqSliderInput(idx, val) {
+      const num = Number(val);
+      eqState.bands[idx] = num;
+      eqState.preset = 'custom';
+      if (!eqState.enabled) {
+        eqState.enabled = true;
+        const chk = document.getElementById('eqEnableChk');
+        if (chk) chk.checked = true;
+      }
+      const lb = document.getElementById('eqVal_' + idx);
+      if (lb) lb.textContent = (num > 0 ? '+' : '') + num;
+      ensureBrowserEqGraph();
+      syncEqToServer(false);
+    }
+
+    function onEqPreampInput(val) {
+      const num = Number(val);
+      eqState.preamp = num;
+      const lb = document.getElementById('eqPreampVal');
+      if (lb) lb.textContent = (num > 0 ? '+' : '') + num + ' dB';
+      if (!eqState.enabled) {
+        eqState.enabled = true;
+        const chk = document.getElementById('eqEnableChk');
+        if (chk) chk.checked = true;
+      }
+      ensureBrowserEqGraph();
+      syncEqToServer(false);
+    }
+
+    function resetEqFlat() {
+      eqState.preset = 'flat';
+      eqState.preamp = 0;
+      eqState.bands = [0,0,0,0,0,0,0,0,0,0];
+      const pSl = document.getElementById('eqPreampSl');
+      const pLb = document.getElementById('eqPreampVal');
+      if (pSl) pSl.value = 0;
+      if (pLb) pLb.textContent = '0 dB';
+      eqState.bands.forEach((v, i) => {
+        const sl = document.getElementById('eqSl_' + i);
+        const lb = document.getElementById('eqVal_' + i);
+        if (sl) sl.value = 0;
+        if (lb) lb.textContent = '0';
+      });
+      syncEqToServer(true);
+      toast('🔄 Đã đưa 10 dải tần về 0 dB');
+    }
+
+    function buildEqCardHtml() {
+      const pName = EQ_PRESETS[eqState.preset]?.name || 'Tự chỉnh';
+      const presetBtns = Object.entries(EQ_PRESETS).map(([k, p]) =>
+        `<button class="eq-chip ${eqState.preset === k ? 'active' : ''}" data-preset="${k}" onclick="selectEqPreset('${k}')">${esc(p.name)}</button>`
+      ).join('');
+      const cols = EQ_LABELS.map((lbl, i) => {
+        const v = Number(eqState.bands[i] || 0);
+        return `<div class="eq-col">
+          <div class="eq-val" id="eqVal_${i}">${v > 0 ? '+' + v : v}</div>
+          <div class="eq-slider-wrap">
+            <input type="range" class="eq-slider" id="eqSl_${i}" min="-12" max="12" step="1" value="${v}" oninput="onEqSliderInput(${i}, this.value)">
+          </div>
+          <div class="eq-hz">${lbl}</div>
+        </div>`;
+      }).join('');
+      const alsaNote = isAdmin && !isHaAddon
+        ? (eqAlsaAvailable
+            ? '<span style="color:#4ade80;">● Loa 3.5mm (ALSA EQ): Đã kết nối Realtime</span>'
+            : '<span style="color:#fbbf24;">○ Loa 3.5mm: Chưa cài alsaequal (hiện áp dụng cho Thiết bị này)</span>')
+        : '';
+      return `
+        <details class="s-acc" ${settingsAccOpen.eq ? 'open' : ''} ontoggle="settingsAccOpen.eq=this.open">
+          <summary>
+            <span>🎛️ Bộ chỉnh âm thanh chuyên nghiệp (Equalizer 10 dải)</span>
+            <span style="display:flex;align-items:center;gap:8px;">
+              <span id="eqStatusPill" class="sleep-pill ${eqState.enabled ? 'active' : ''}">${eqState.enabled ? 'ĐANG BẬT • ' + esc(pName) : 'ĐANG TẮT (Nguyên bản)'}</span>
+              <span class="chev">▼</span>
+            </span>
+          </summary>
+          <div class="s-acc-body">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <label class="eq-switch">
+                <input type="checkbox" id="eqEnableChk" ${eqState.enabled ? 'checked' : ''} onchange="toggleEqEnabled(this.checked)">
+                <span>Bật bộ chỉnh âm (Equalizer)</span>
+              </label>
+              <button class="abtn" style="flex:0 0 auto;padding:6px 12px;font-size:12px;" onclick="resetEqFlat()">🔄 Đặt lại 0 dB</button>
+            </div>
+            <div class="eq-presets">${presetBtns}</div>
+            <div style="display:flex;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px 12px;">
+              <span style="font-size:12px;font-weight:700;white-space:nowrap;">🎚️ Âm lượng tổng EQ (Preamp)</span>
+              <input type="range" id="eqPreampSl" min="-12" max="6" step="1" value="${Number(eqState.preamp || 0)}" style="flex:1;accent-color:#38bdf8;cursor:pointer;" oninput="onEqPreampInput(this.value)">
+              <span id="eqPreampVal" style="font-size:12px;font-family:monospace;font-weight:800;color:var(--cyan);min-width:44px;text-align:right;">${Number(eqState.preamp || 0) > 0 ? '+' + Number(eqState.preamp || 0) : Number(eqState.preamp || 0)} dB</span>
+            </div>
+            <div class="eq-grid">${cols}</div>
+            <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);">
+              <span>📱 Thiết bị này (Web Audio): <b style="color:#4ade80;">Sẵn sàng Realtime</b></span>
+              ${alsaNote}
+            </div>
+          </div>
+        </details>`;
+    }
 
     async function seekToSeconds(sec) {
       const cur = appState.current;
@@ -1318,8 +1632,9 @@
             </div>
           </div>`;
 
+        const eqCard = buildEqCardHtml();
         if (!isAdmin) {
-          box.innerHTML = `<div class="sec-head"><h2>⚙️ Cài đặt cá nhân</h2></div><div style="display:flex;flex-direction:column;gap:12px;">${themeCard}${sleepCard}</div>`;
+          box.innerHTML = `<div class="sec-head"><h2>⚙️ Cài đặt cá nhân</h2></div><div style="display:flex;flex-direction:column;gap:12px;">${eqCard}${themeCard}${sleepCard}</div>`;
           updateSleepBadge();
           return;
         }
@@ -1380,6 +1695,7 @@
         box.innerHTML = `
           <div class="sec-head"><h2>⚙️ Cài đặt hệ thống TBV Media</h2></div>
           <div style="display:flex;flex-direction:column;gap:12px;">
+            ${eqCard}
             ${themeCard}
             ${sleepCard}
 
@@ -1558,6 +1874,7 @@
     (async () => {
       await loadTargets();
       await loadNasSources();
+      await loadEqState();
       await loadState();
       loadCategory('trending', 12);
       setInterval(loadState, 3000);

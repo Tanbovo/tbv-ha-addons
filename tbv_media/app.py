@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TBV Media v2.1.1 — Unified Media Center
+"""TBV Media v2.2.5 — Unified Media Center
 Runs identically as:
   - Home Assistant Add-on (auto-detected via SUPERVISOR_TOKEN, port 8099, Ingress)
   - Standalone Server on LXC 102 / Linux (port 8097, Nginx auth_request multi-user isolation)
@@ -1171,7 +1171,7 @@ async def stream_ffmpeg_mp3(request, src_url):
         "-f", "mp3", "pipe:1",
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
     )
-    resp = web.StreamResponse(status=200, headers={"Content-Type": "audio/mpeg", "Cache-Control": "no-store"})
+    resp = web.StreamResponse(status=200, headers={"Content-Type": "audio/mpeg", "Cache-Control": "no-store", **_video_cors_headers()})
     await resp.prepare(request)
     try:
         while True:
@@ -2172,7 +2172,7 @@ async def handle_stream_nas(request):
 
     smb_direct = (ext == req_ext and ext in (".wav", ".flac", ".m4a", ".mp3"))
     smb_mime = mime_map.get(req_ext, "audio/mpeg")
-    resp = web.StreamResponse(status=200, headers={"Content-Type": smb_mime, "Cache-Control": "no-store"})
+    resp = web.StreamResponse(status=200, headers={"Content-Type": smb_mime, "Cache-Control": "no-store", **_video_cors_headers()})
     await resp.prepare(request)
 
     if smb_direct:
@@ -2333,6 +2333,200 @@ app.router.add_route("OPTIONS", "/stream/video/{vid}", handle_stream_video_optio
 app.router.add_get("/stream/hls/{vid}/index.m3u8", handle_stream_hls_m3u8)
 app.router.add_get("/stream/hls/{vid}/{seg}", handle_stream_hls_seg)
 app.router.add_get("/stream/radio/{sid}", handle_stream_radio)
+
+# ===========================================================================
+# 10-BAND PRO EQUALIZER (Browser Web Audio + LXC ALSA alsaequal)
+# ===========================================================================
+EQ_BANDS_HZ = [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+EQ_ALSA_CONTROLS = [
+    "00. 31 Hz", "01. 63 Hz", "02. 125 Hz", "03. 250 Hz", "04. 500 Hz",
+    "05. 1 kHz", "06. 2 kHz", "07. 4 kHz", "08. 8 kHz", "09. 16 kHz",
+]
+EQ_PRESETS = {
+    "flat":     [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    "bolero":   [2, 3, 2, 1, 2, 4, 4, 3, 2, 1],
+    "bass":     [4, 4, 2, 0, -1, 0, 1, 2, 2, 1],
+    "acoustic": [2, 2, 1, 1, 2, 2, 3, 4, 4, 3],
+    "pop":      [2, 4, 3, 1, -1, 0, 2, 3, 4, 3],
+    "rock":     [5, 4, 2, 0, -1, 1, 3, 4, 5, 4],
+    "jazz":     [3, 2, 1, 2, 1, 1, 2, 3, 3, 2],
+    "edm":      [6, 5, 3, 0, -2, 0, 2, 4, 5, 5],
+}
+_ALSA_EQ_AVAIL = None
+
+
+def _default_eq():
+    return {"enabled": False, "preset": "flat", "preamp": 0.0, "bands": [0.0] * 10}
+
+
+def _norm_eq(raw):
+    if not isinstance(raw, dict):
+        return _default_eq()
+    enabled = bool(raw.get("enabled", False))
+    preset = str(raw.get("preset") or "flat").strip().lower()
+    try:
+        preamp = round(max(-12.0, min(6.0, float(raw.get("preamp", 0.0)))), 1)
+    except Exception:
+        preamp = 0.0
+    raw_bands = raw.get("bands")
+    bands = []
+    if isinstance(raw_bands, list) and len(raw_bands) == 10:
+        for v in raw_bands:
+            try:
+                f = max(-12.0, min(12.0, float(v)))
+            except Exception:
+                f = 0.0
+            bands.append(round(f, 1))
+    else:
+        bands = [float(x) for x in EQ_PRESETS.get(preset, EQ_PRESETS["flat"])]
+    return {"enabled": enabled, "preset": preset, "preamp": preamp, "bands": bands}
+
+
+def _check_alsa_eq_sync():
+    if IS_HA_ADDON:
+        return False
+    try:
+        r = subprocess.run(
+            ["amixer", "-D", "equal", "scontrols"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=2
+        )
+        return r.returncode == 0 and b"00. 31 Hz" in (r.stdout or b"")
+    except Exception:
+        return False
+
+
+def _apply_alsa_eq_sync(eq_cfg):
+    global _ALSA_EQ_AVAIL
+    if _ALSA_EQ_AVAIL is None or _ALSA_EQ_AVAIL is False:
+        _ALSA_EQ_AVAIL = _check_alsa_eq_sync()
+    if not _ALSA_EQ_AVAIL:
+        return False
+    enabled = bool(eq_cfg.get("enabled", False))
+    preamp = float(eq_cfg.get("preamp", 0.0) or 0.0)
+    bands = eq_cfg.get("bands") or [0.0] * 10
+    # CAPS Eq10 in alsaequal maps 0..100% across -48dB..+24dB (72dB span), so 0dB = 66%
+    cmds = []
+    for i, ctrl in enumerate(EQ_ALSA_CONTROLS):
+        raw_db = (float(bands[i]) + preamp) if (enabled and i < len(bands)) else 0.0
+        db = max(-24.0, min(12.0, raw_db))
+        pct = max(0, min(100, int(round(66.0 + db * (100.0 / 72.0)))))
+        cmds.append(f"amixer -q -D equal sset '{ctrl}' {pct}% 2>/dev/null")
+    try:
+        subprocess.run(["sh", "-c", "; ".join(cmds)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
+        return True
+    except Exception:
+        return False
+
+
+def _remote_eq_base_url():
+    cfg = get_ha_cfg()
+    host = (cfg.get("mpd_35_host") or "").strip()
+    if not host or host in ("127.0.0.1", "localhost"):
+        return ""
+    return f"http://{host}:6601"
+
+
+async def _check_remote_eq():
+    base_url = _remote_eq_base_url()
+    if not base_url:
+        return False
+    try:
+        timeout = ClientTimeout(total=1.5)
+        async with ClientSession(timeout=timeout) as sess:
+            async with sess.get(f"{base_url}/status") as r:
+                if r.status == 200:
+                    d = await r.json()
+                    return bool(d.get("alsa_available"))
+    except Exception:
+        pass
+    return False
+
+
+async def _apply_remote_eq(eq_cfg):
+    base_url = _remote_eq_base_url()
+    if not base_url:
+        return False
+    try:
+        timeout = ClientTimeout(total=2.5)
+        async with ClientSession(timeout=timeout) as sess:
+            async with sess.post(f"{base_url}/eq", json=eq_cfg) as r:
+                if r.status == 200:
+                    d = await r.json()
+                    return bool(d.get("ok"))
+    except Exception:
+        pass
+    return False
+
+
+async def _check_any_alsa_eq():
+    global _ALSA_EQ_AVAIL
+    if _remote_eq_base_url():
+        remote_ok = await _check_remote_eq()
+        _ALSA_EQ_AVAIL = bool(remote_ok)
+        return _ALSA_EQ_AVAIL
+    local_ok = await asyncio.to_thread(_check_alsa_eq_sync)
+    _ALSA_EQ_AVAIL = bool(local_ok)
+    return _ALSA_EQ_AVAIL
+
+
+async def _apply_any_alsa_eq(eq_cfg):
+    global _ALSA_EQ_AVAIL
+    if _remote_eq_base_url():
+        remote_ok = await _apply_remote_eq(eq_cfg)
+        if remote_ok:
+            _ALSA_EQ_AVAIL = True
+            return True
+        return False
+    local_ok = await asyncio.to_thread(_apply_alsa_eq_sync, eq_cfg)
+    if local_ok:
+        _ALSA_EQ_AVAIL = True
+        return True
+    return False
+
+
+async def handle_eq_get(request):
+    global _ALSA_EQ_AVAIL
+    is_admin, user_key = get_req_auth(request)
+    bucket = get_user_bucket(is_admin, user_key)
+    eq_cfg = _norm_eq(bucket.get("eq"))
+    if is_admin:
+        if not _ALSA_EQ_AVAIL:
+            await _check_any_alsa_eq()
+    return web.json_response({
+        "success": True,
+        "eq": eq_cfg,
+        "alsa_available": bool(_ALSA_EQ_AVAIL) if is_admin else False,
+    })
+
+
+async def handle_eq_post(request):
+    is_admin, user_key = get_req_auth(request)
+    bucket = get_user_bucket(is_admin, user_key)
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"success": False, "message": "Dữ liệu EQ không hợp lệ"}, status=400)
+    eq_cfg = _norm_eq(body)
+    bucket["eq"] = eq_cfg
+    save_state()
+    alsa_ok = False
+    if is_admin:
+        alsa_ok = await _apply_any_alsa_eq(eq_cfg)
+    return web.json_response({
+        "success": True,
+        "eq": eq_cfg,
+        "alsa_applied": alsa_ok,
+        "alsa_available": bool(_ALSA_EQ_AVAIL) if is_admin else False,
+    })
+
+
+async def on_startup_eq(app_obj):
+    eq_cfg = _norm_eq(STATE.get("eq"))
+    await _apply_any_alsa_eq(eq_cfg)
+
+app.on_startup.append(on_startup_eq)
+app.router.add_get("/api/eq", handle_eq_get)
+app.router.add_post("/api/eq", handle_eq_post)
 app.router.add_get("/api/nas/sources", handle_nas_sources_get)
 app.router.add_post("/api/nas/sources", handle_nas_sources_post)
 app.router.add_delete("/api/nas/sources/{sid}", handle_nas_sources_delete)
@@ -2347,5 +2541,5 @@ app.router.add_get("/stream/nas.m4a", handle_stream_nas)
 app.router.add_get("/stream/nas-video", handle_stream_nas_video)
 
 if __name__ == "__main__":
-    print(f"[TBV Media v2.1.1] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
+    print(f"[TBV Media v2.2.5] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
     web.run_app(app, host="0.0.0.0", port=PORT)
