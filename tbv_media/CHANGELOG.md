@@ -1,3 +1,40 @@
+## 2.4.1
+- Nâng cấp nút **Tìm kiếm bằng giọng nói (`🎙️`)**: hiện chữ trực tiếp vào ô tìm kiếm khi đang nói, tự ngắt sau 6.5 giây hoặc bấm lại để dừng & tìm ngay, hiển thị rõ gợi ý nếu iPhone chưa bật Đọc chính tả.
+
+## 2.4.0
+- Tích hợp cầu nối phần cứng **Android Native (`TBV_Smart.apk` v2.0)**: Quét & chiếu Karaoke/Nhạc lên TV Wi-Fi (Google Cast / Android TV không cần HA), Quét & kết nối Loa Bluetooth, phát nhạc chạy nền và điều khiển ngoài màn hình khóa.
+- Bổ sung hệ thống **Signed Cast Stream Token** (`/api/cast-token` + `/cast-stream/<token>/`) giúp TV nhà khách phát mượt luồng video/nhạc qua Nginx.
+- Thêm nút **AirPlay 1 chạm (`📡`)** cho iPhone/iPad Safari (chiếu TV AirPlay 2 & chọn loa Bluetooth đã ghép đôi).
+- Thêm nút **Tìm kiếm bằng giọng nói (`🎙️`)** hoạt động trên cả iPhone Safari lẫn app Android.
+
+## 2.3.4
+
+- **Tối ưu giao diện điện thoại**: Chuyển nút lời bài hát `🎤` lên dưới đĩa nhạc xoay (ngang hàng thanh thời gian) để thanh âm lượng dài rộng, dễ kéo hơn trên màn hình điện thoại; tránh cắt chữ thẻ chất lượng âm thanh.
+
+## 2.3.3
+
+- **Cố định trình phát nhạc & thanh điều khiển trên cùng (Fixed App Shell)**: Khung phát nhạc, thanh tìm kiếm, nút `⬅ Lùi` / `▶ Phát hết` ở Kho NAS và tiêu đề mọi tab luôn đứng cố định; khi vuốt chỉ cuộn riêng phần danh sách bài hát/video bên dưới (cả trên PC, Home Assistant và điện thoại).
+
+## 2.3.2
+
+- **Sửa lỗi không bấm mở được thư mục NAS có dấu nháy đơn (`'`)** (như `The soong's sisters`): Mã hóa đường dẫn bằng `encodeURIComponent` cho cả nút mở thư mục và nút Lùi.
+
+## 2.3.1
+
+- **Sửa lỗi Crossfade tự nhảy về Tắt & hỗ trợ luôn cho Loa 3.5mm (MPD)**: Lưu trạng thái Crossfade đồng bộ trên máy chủ (`/api/crossfade`), tự động áp dụng lệnh `crossfade` trực tiếp sang MPD 3.5mm (hoạt động độc lập kể cả khi tắt EQ) và sửa lỗi khởi tạo biến JS sớm.
+
+## 2.3.0
+
+- **Lời bài hát đồng bộ (Synced Lyrics `.lrc` + LRCLIB) & Chế độ Karaoke toàn màn hình**: Tự đọc file `.lrc` cạnh bài hát, lời nhúng trong file, hoặc tự tìm miễn phí trên LRCLIB; chữ chạy theo nhạc, chạm dòng để tua, hỗ trợ phóng toàn màn hình Karaoke và ô tìm lại tên bài.
+- **Auto-EQ riêng theo từng đầu ra**: Tự động nhớ cấu hình EQ riêng cho từng loa (Trình duyệt / Loa 3.5mm-DAC / Loa HA) khi chuyển đầu ra.
+- **Crossfade (chuyển bài êm 2–8 giây)** trên trình phát web.
+
+## 2.2.6
+
+- **Nhận diện & hiển thị chuẩn Hi-Res Audio (24-bit / 32-bit / 32-bit Float / DSD64-128-256 / DTS / Lossless)**: Tự động quét chính xác độ sâu bit, tần số lấy mẫu và gắn nhãn màu vàng **HI-RES** ngay trên thanh phát nhạc.
+- **Hỗ trợ thêm định dạng Hi-Res**: Mở rộng quét file `.dsf`, `.dff` (DSD), `.ape`, `.wv`, `.aiff`/`.aif`.
+- **Giải mã FFmpeg Hi-Res 24-bit**: Khi giải mã DSD hoặc file 24-bit/32-bit đa kênh/lạ sang WAV cache, tự động giữ chuẩn **24-bit (`pcm_s24le`)** (DSD xuất 24-bit/88.2 kHz) thay vì hạ về 16-bit.
+
 ## 2.2.5
 - **Thêm thanh Âm lượng tổng EQ (Preamp -12 dB đến +6 dB):** Tự động cân bằng mức âm lượng (-2 đến -4 dB cho các Preset tăng Bass/Vocal/Rock) giúp bật EQ không bị tăng âm lượng đột ngột hay vỡ tiếng trên cả Điện thoại lẫn Loa 3.5mm.
 

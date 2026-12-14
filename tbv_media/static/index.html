@@ -248,7 +248,7 @@
     .src-pill.active { background:rgba(56,189,248,0.18); border-color:#38bdf8; color:#38bdf8; font-weight:700; }
     .s-inp { width:100%; margin-top:3px; padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:#fff; font-size:13px; box-sizing:border-box; }
     .src-item { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border-radius:10px; background:var(--bg); border:1px solid var(--border); }
-    .hero-tech { display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:700; color:#38bdf8; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.3); border-radius:6px; padding:2px 8px; margin-top:4px; width:fit-content; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .hero-tech { max-width: 100%; flex-wrap: wrap; row-gap: 2px;  display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:700; color:#38bdf8; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.3); border-radius:6px; padding:2px 8px; margin-top:4px; width:fit-content; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .nas-toolbar { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
     .nas-select { flex:0 0 auto; max-width:142px; padding:8px 10px; border-radius:10px; border:1px solid var(--border); background:var(--surface); color:#f8fafc; font-size:12.5px; font-weight:700; outline:none; cursor:pointer; }
     .nas-search-wrap { flex:1; min-width:0; display:flex; align-items:center; gap:6px; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:0 10px; }
@@ -380,6 +380,81 @@
       font-size: 13px; font-weight: 700; user-select: none;
     }
     .eq-switch input { width: 18px; height: 18px; accent-color: #ff2d55; cursor: pointer; }
+  
+    .lyrics-overlay{position:fixed;inset:0;z-index:9990;background:rgba(7,11,22,0.96);backdrop-filter:blur(16px);display:none;flex-direction:column;color:#f8fafc;}
+    .lyrics-overlay.open{display:flex;}
+    .lyrics-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-bottom:1px solid rgba(255,255,255,0.1);flex-wrap:wrap;}
+    .lyrics-search{display:flex;gap:6px;padding:8px 16px;background:rgba(15,23,42,0.7);border-bottom:1px solid rgba(255,255,255,0.06);}
+    .lyrics-search input{flex:1;background:#0b1120;border:1px solid rgba(255,255,255,0.14);color:#f8fafc;border-radius:9px;padding:7px 11px;font-size:13px;}
+    .lyrics-body{flex:1;overflow-y:auto;padding:28px 18px 80px;text-align:center;scroll-behavior:smooth;}
+    .lyric-line{font-size:17px;line-height:1.55;color:rgba(226,232,240,0.42);padding:8px 14px;border-radius:12px;margin:4px auto;max-width:760px;cursor:pointer;transition:all 0.22s ease;}
+    .lyric-line:hover{color:rgba(248,250,252,0.85);background:rgba(255,255,255,0.05);}
+    .lyric-line.active{font-size:23px;font-weight:800;color:#38bdf8;text-shadow:0 0 22px rgba(56,189,248,0.45);background:rgba(56,189,248,0.1);transform:scale(1.02);}
+    .lyrics-overlay:fullscreen .lyric-line{font-size:24px;max-width:960px;}
+    .lyrics-overlay:fullscreen .lyric-line.active{font-size:34px;color:#fbbf24;text-shadow:0 0 28px rgba(251,191,36,0.5);}
+    .lyric-plain{white-space:pre-wrap;font-size:16px;line-height:1.8;color:#e2e8f0;max-width:720px;margin:0 auto;text-align:center;}
+
+  
+    /* === v2.3.4: Fixed App Shell (Keep Player + Tab Controls Pinned, Scroll List Only) === */
+    html, body {
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden !important;
+      display: flex;
+      flex-direction: column;
+      padding-bottom: 0 !important;
+      margin: 0;
+    }
+    .topbar {
+      flex-shrink: 0 !important;
+      position: relative !important;
+      z-index: 25;
+    }
+    .wrap {
+      flex: 1 1 auto;
+      min-height: 0;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 10px 14px 0 !important;
+    }
+    .hero {
+      flex-shrink: 0 !important;
+      margin-bottom: 10px !important;
+    }
+    #discoverControls {
+      flex-shrink: 0 !important;
+    }
+    #contentArea {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding-bottom: 84px;
+      padding-right: 2px;
+    }
+    .nas-head, .sec-head {
+      position: sticky;
+      top: 0;
+      z-index: 14;
+      background: var(--bg);
+      padding-top: 2px;
+      padding-bottom: 8px;
+      margin-top: 0 !important;
+      border-bottom: 1px solid rgba(148,163,184,0.12);
+      margin-bottom: 10px !important;
+    }
+    [data-theme="light"] .nas-head,
+    [data-theme="light"] .sec-head {
+      background: var(--bg);
+      border-bottom-color: rgba(15,23,42,0.08);
+    }
+    @media (max-height: 680px) {
+      .hero { padding: 8px 12px !important; gap: 8px !important; margin-bottom: 8px !important; }
+      .vinyl { width: 46px !important; height: 46px !important; }
+    }
+
   </style>
 </head>
 <body>
@@ -388,12 +463,20 @@
       <a id="homeBackBtn" class="home-btn" href="/home.html">⬅ Home</a>
       <div class="brand"><div class="brand-icon">▶</div><span>TBV Media</span></div>
     </div>
-    <select id="targetSel" class="target-select" onchange="changeTarget()"></select>
+    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+      <button id="nativeCastBtn" class="cbtn" style="display:none;width:34px;height:34px;font-size:15px;" onclick="openNativeCastModal()" title="Chiếu TV Wi-Fi (Chromecast / Android TV)">📺</button>
+      <button id="nativeBtBtn" class="cbtn" style="display:none;width:34px;height:34px;font-size:15px;" onclick="openNativeBtModal()" title="Loa Bluetooth">🎧</button>
+      <button id="airplayBtn" class="cbtn" style="display:none;width:34px;height:34px;font-size:15px;" onclick="triggerAirPlay(false)" title="AirPlay TV / Loa (iPhone)">📡</button>
+      <select id="targetSel" class="target-select" onchange="changeTarget()"></select>
+    </div>
   </div>
 
   <div class="wrap">
     <div class="hero" style="padding:12px 14px;gap:10px;">
-      <div class="vinyl" id="heroVinyl" style="width:58px;height:58px;"><span style="font-size:20px;">🎵</span></div>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex-shrink:0;">
+        <div class="vinyl" id="heroVinyl" style="width:56px;height:56px;"><span style="font-size:20px;">🎵</span></div>
+        <button class="cbtn" id="lyricsOpenBtn" style="width:30px;height:26px;border-radius:99px;font-size:13px;" onclick="openLyricsModal()" title="Lời bài hát & Karaoke">🎤</button>
+      </div>
       <div class="hero-meta">
         <div class="hero-badge" id="heroStatus">SẴN SÀNG PHÁT</div>
         <div class="hero-title" id="nowTitle" style="font-size:15px;">Chọn video, phim hoặc bài hát bên dưới</div>
@@ -427,6 +510,7 @@
     <div id="discoverControls">
       <div class="search-row">
         <input type="text" id="searchInput" placeholder="Tìm bài hát, video, ca sĩ hoặc dán link YouTube..." onkeydown="if(event.key==='Enter') doSearch(16)">
+        <button id="voiceSearchBtn" class="cbtn" style="width:40px;height:40px;flex-shrink:0;font-size:16px;" onclick="startVoiceSearch()" title="Tìm bài bằng giọng nói">🎙️</button>
         <button class="search-btn" onclick="doSearch(16)">Tìm</button>
       </div>
       <div class="cats" id="catBar">
@@ -457,11 +541,50 @@
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
         <b id="videoTitle" style="font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Đang phát Video</b>
         <div style="display:flex;gap:6px;flex-shrink:0;">
+          <button id="modalAirplayBtn" class="abtn" style="display:none;flex:0 0 auto;padding:6px 10px;" onclick="triggerAirPlay(true)">📡 AirPlay</button>
+          <button id="modalCastBtn" class="abtn" style="display:none;flex:0 0 auto;padding:6px 10px;" onclick="openNativeCastModal()">📺 TV</button>
           <button class="abtn" style="flex:0 0 auto;padding:6px 10px;" onclick="togglePiP()">🖼️ PiP</button>
           <button class="abtn primary" style="flex:0 0 auto;padding:6px 10px;" onclick="closeVideo()">✕ Đóng</button>
         </div>
       </div>
       <video id="videoPlayer" controls playsinline webkit-playsinline style="width:100%;max-height:70vh;border-radius:10px;background:#000;"></video>
+    </div>
+  </div>
+
+    <div class="modal-bg" id="nativeCastModal" onclick="if(event.target===this) closeNativeCastModal()">
+    <div class="modal-box" style="max-width:440px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <b style="font-size:15px;">📺 Chiếu TV Wi-Fi (Không cần HA)</b>
+        <button class="abtn primary" style="flex:0 0 auto;padding:6px 10px;" onclick="closeNativeCastModal()">✕ Đóng</button>
+      </div>
+      <div id="nativeCastStatusBox" style="padding:10px 12px;border-radius:10px;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.28);font-size:13px;margin-bottom:10px;">
+        Chưa kết nối TV nào trong mạng Wi-Fi này.
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+        <button class="abtn primary" style="flex:1;min-width:140px;padding:9px;" onclick="openNativeCastSystemPicker()">📡 Chọn TV trong Wi-Fi</button>
+        <button id="nativeCastNowBtn" class="abtn" style="display:none;flex:1;min-width:140px;padding:9px;" onclick="castCurrentToNativeTv()">▶ Chiếu bài đang phát</button>
+        <button id="nativeCastDiscBtn" class="abtn" style="display:none;padding:9px 12px;color:#fb7185;" onclick="disconnectNativeCast()">Ngắt TV</button>
+      </div>
+      <div style="font-size:12px;color:#94a3b8;margin-bottom:6px;">Thiết bị Chromecast / Android TV tìm thấy:</div>
+      <div id="nativeCastDevicesList" style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto;"></div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="nativeBtModal" onclick="if(event.target===this) closeNativeBtModal()">
+    <div class="modal-box" style="max-width:440px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <b style="font-size:15px;">🎧 Loa Bluetooth &amp; Âm thanh</b>
+        <button class="abtn primary" style="flex:0 0 auto;padding:6px 10px;" onclick="closeNativeBtModal()">✕ Đóng</button>
+      </div>
+      <div id="nativeBtRouteBox" style="padding:10px 12px;border-radius:10px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.28);font-size:13px;margin-bottom:10px;">
+        🔊 Đang phát qua: Loa điện thoại
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:12px;">
+        <button id="nativeBtScanBtn" class="abtn primary" style="flex:1;padding:9px;" onclick="startNativeBtScan()">🔍 Quét loa xung quanh</button>
+        <button class="abtn" style="flex:0 0 auto;padding:9px 12px;" onclick="if(window.TBVNative) window.TBVNative.btOpenSettings()">⚙️ Cài đặt BT</button>
+      </div>
+      <div style="font-size:12px;color:#94a3b8;margin-bottom:6px;">Loa đã ghép đôi &amp; thiết bị quanh đây:</div>
+      <div id="nativeBtList" style="display:flex;flex-direction:column;gap:6px;max-height:250px;overflow:auto;"></div>
     </div>
   </div>
 
@@ -535,6 +658,11 @@
     });
 
     // === 10-Band Pro Equalizer (Web Audio API + ALSA Sync) ===
+    var crossfadeSec = 0;
+    try { crossfadeSec = Math.max(0, Math.min(8, Number(localStorage.getItem('tbv_crossfade_sec') || 0))); } catch (e) {}
+    var crossfadeTriggeredForSrc = '';
+    var eqProfiles = {};
+    try { eqProfiles = JSON.parse(localStorage.getItem('tbv_eq_profiles_v1') || '{}') || {}; } catch (e) {}
     const EQ_HZ = [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
     const EQ_LABELS = ['31', '63', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
     const EQ_PRESETS = {
@@ -658,6 +786,7 @@
     }
 
     function syncEqToServer(immediate = false) {
+      saveCurrentEqProfile();
       try { localStorage.setItem('tbv_eq_v1', JSON.stringify(eqState)); } catch (e) {}
       if (eqState.enabled && !browserAudio.paused && browserAudio.src) ensureBrowserEqGraph();
       applyBrowserEq();
@@ -812,8 +941,18 @@
               <span id="eqPreampVal" style="font-size:12px;font-family:monospace;font-weight:800;color:var(--cyan);min-width:44px;text-align:right;">${Number(eqState.preamp || 0) > 0 ? '+' + Number(eqState.preamp || 0) : Number(eqState.preamp || 0)} dB</span>
             </div>
             <div class="eq-grid">${cols}</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px 12px;flex-wrap:wrap;">
+              <span style="font-size:12px;font-weight:700;">🔀 Chuyển bài êm (Crossfade — Trình duyệt & Loa 3.5mm MPD)</span>
+              <select id="crossfadeSel" onchange="setCrossfadeSec(this.value)" style="background:#0f172a;color:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:5px 10px;font-size:12px;">
+                <option value="0" ${crossfadeSec===0?'selected':''}>Tắt (Chuyển ngay)</option>
+                <option value="2" ${crossfadeSec===2?'selected':''}>2 giây</option>
+                <option value="4" ${crossfadeSec===4?'selected':''}>4 giây (Khuyên dùng)</option>
+                <option value="6" ${crossfadeSec===6?'selected':''}>6 giây</option>
+                <option value="8" ${crossfadeSec===8?'selected':''}>8 giây</option>
+              </select>
+            </div>
             <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);">
-              <span>📱 Thiết bị này (Web Audio): <b style="color:#4ade80;">Sẵn sàng Realtime</b></span>
+              <span>🎯 Auto-EQ tự lưu riêng cho đầu ra: <b id="eqProfileName" style="color:#38bdf8;">${esc(getEqProfileLabel())}</b></span>
               ${alsaNote}
             </div>
           </div>
@@ -828,6 +967,12 @@
         ? browserAudio.duration
         : Number(cur.duration || 0);
       const clamped = dur > 0 ? Math.max(0, Math.min(dur - 1, sec)) : Math.max(0, sec);
+      if (isNativeCastConnected()) {
+        window.TBVNative.castControl('seek', clamped * 1000);
+        appState.elapsed = clamped;
+        renderProgress();
+        return;
+      }
       if (target === 'browser') {
         if (!isFinite(browserAudio.duration) || browserAudio.duration <= 0) return;
         browserAudio.currentTime = clamped;
@@ -905,6 +1050,7 @@
     }
 
     function renderProgress() {
+      if (typeof syncLyricsHighlight === 'function') syncLyricsHighlight(false);
       const cur = appState.current;
       const target = document.getElementById('targetSel').value;
       const elEl = document.getElementById('timeElapsed');
@@ -1086,6 +1232,7 @@
         nasError = 'Lỗi kết nối máy chủ!';
       }
       renderTab();
+      const ca = document.getElementById('contentArea'); if (ca) ca.scrollTop = 0;
     }
 
     async function playNasFolder() {
@@ -1325,6 +1472,19 @@
     let nasSearchTimer = null;
 
     function togglePlayState() {
+      if (isNativeCastConnected()) {
+        const pbtn = document.getElementById('playToggleBtn');
+        if (heroIsPlaying) {
+          heroIsPlaying = false;
+          if (pbtn) pbtn.textContent = '▶';
+          window.TBVNative.castControl('pause', 0);
+        } else {
+          heroIsPlaying = true;
+          if (pbtn) pbtn.textContent = '⏸';
+          window.TBVNative.castControl('play', 0);
+        }
+        return;
+      }
       const pbtn = document.getElementById('playToggleBtn');
       if (heroIsPlaying) {
         heroIsPlaying = false;
@@ -1350,11 +1510,24 @@
         el.style.display = 'inline-flex';
         return;
       }
+      function renderQualityPill(el, info) {
+        if (!info || !info.summary) { el.style.display = 'none'; return; }
+        let bHtml = '';
+        if (info.badge) {
+          const bg = info.tier === 'hires'
+            ? 'linear-gradient(135deg,#f59e0b,#eab308);color:#111827;'
+            : (info.tier === 'dts'
+              ? 'linear-gradient(135deg,#8b5cf6,#6366f1);color:#fff;'
+              : 'rgba(56,189,248,0.22);color:#38bdf8;border:1px solid rgba(56,189,248,0.45);');
+          bHtml = `<span style="display:inline-flex;align-items:center;padding:1px 6px;border-radius:5px;font-size:10px;font-weight:800;letter-spacing:0.3px;margin-right:6px;background:${bg}">${esc(info.badge)}</span>`;
+        }
+        el.innerHTML = bHtml + '🎧 ' + esc(info.summary);
+        el.style.display = 'inline-flex';
+      }
       const key = `${cur.src || activeNasSrc}|${cur.id}`;
       if (probeCache[key]) {
         const info = probeCache[key];
-        if (info.summary) { el.textContent = '🎧 ' + info.summary; el.style.display = 'inline-flex'; }
-        else { el.style.display = 'none'; }
+        renderQualityPill(el, info);
         if ((!cur.duration || cur.duration <= 0) && info.duration > 0) {
           cur.duration = info.duration;
           renderProgress();
@@ -1369,8 +1542,7 @@
         if (data.success && data.info) {
           probeCache[key] = data.info;
           if (appState.current && `${appState.current.src || activeNasSrc}|${appState.current.id}` === key) {
-            if (data.info.summary) { el.textContent = '🎧 ' + data.info.summary; el.style.display = 'inline-flex'; }
-            else { el.style.display = 'none'; }
+            renderQualityPill(el, data.info);
             if ((!appState.current.duration || appState.current.duration <= 0) && data.info.duration > 0) {
               appState.current.duration = data.info.duration;
               renderProgress();
@@ -1445,7 +1617,7 @@
       }
 
       const parentPath = nasPath.includes('/') ? nasPath.slice(0, nasPath.lastIndexOf('/')) : '';
-      const backBtn = nasPath ? `<button class="abtn" style="flex:0 0 auto;padding:6px 10px;" onclick="loadNas('${esc(parentPath)}')">⬅ Lùi</button>` : '';
+      const backBtn = nasPath ? `<button class="abtn" style="flex:0 0 auto;padding:6px 10px;" onclick="loadNas(decodeURIComponent('${encodeURIComponent(parentPath)}'))">⬅ Lùi</button>` : '';
       const playAllBtn = (nasData.tracks && nasData.tracks.length) ? `<button class="abtn primary" style="flex:0 0 auto;padding:6px 10px;" onclick="playNasFolder()">▶ Phát hết (${nasData.tracks.length})</button>` : '';
       if (actEl) actEl.innerHTML = backBtn + playAllBtn;
       if (crumbEl) crumbEl.innerHTML = nasPath ? `<div class="nas-crumb">📁 ${esc(nasPath.split('/').join(' / '))}</div>` : '';
@@ -1534,7 +1706,7 @@
     function buildNasRowsHtml(d, emptyMsg) {
       const favIds = new Set((appState.favorites || []).map(f => f.id));
       const folderRows = (d.folders || []).map(f =>
-        `<div class="qrow" style="cursor:pointer;" onclick="nasSearchQuery='';nasSearchResults=null;loadNas('${esc(f.path)}')">
+        `<div class="qrow" style="cursor:pointer;" onclick="nasSearchQuery='';nasSearchResults=null;loadNas(decodeURIComponent('${encodeURIComponent(f.path)}'))">
           <div style="width:46px;height:42px;border-radius:8px;background:rgba(56,189,248,0.14);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">📁</div>
           <div class="qmeta"><div class="vtitle" style="-webkit-line-clamp:1;">${esc(f.name)}</div><div class="vsub">${esc(f.sub || 'Thư mục')}</div></div>
           <span style="color:var(--muted);font-size:16px;">›</span>
@@ -1753,6 +1925,10 @@
       });
       const data = await res.json();
       if (!data.success) { toast('⚠️ ' + (data.message || 'Lỗi phát nhạc')); return; }
+      if (mode === 'now' && isNativeCastConnected()) {
+        castItemToNativeTv(item, 'audio');
+        return;
+      }
       if (mode === 'now' && target === 'browser') playOnBrowserAudio(item);
       toast(mode === 'queue' ? '✅ Đã thêm vào hàng chờ!' : '🎵 Đang phát: ' + item.title);
       loadState();
@@ -1761,6 +1937,10 @@
     async function playVideo(encItem) {
       const item = JSON.parse(decodeURIComponent(encItem));
       const target = document.getElementById('targetSel').value;
+      if (isNativeCastConnected()) {
+        castItemToNativeTv(item, 'video');
+        return;
+      }
       if (target.startsWith('ha:')) {
         toast('📺 Đang bắn video lên Tivi...');
         const res = await fetch('./api/play', {
@@ -1822,6 +2002,7 @@
     }
 
     async function changeTarget() {
+      if (typeof loadEqProfileForTarget === 'function') loadEqProfileForTarget(true);
       const target = document.getElementById('targetSel').value;
       if (target !== 'browser') { browserAudio.pause(); browserAudio.style.display = 'none'; }
       await ctrl('select_target');
@@ -1834,6 +2015,10 @@
     async function setVol(v) {
       volLockUntil = Date.now() + 6000;
       document.getElementById('volLabel').textContent = v + '%';
+      if (isNativeCastConnected()) {
+        window.TBVNative.castControl('volume', Math.max(0, Math.min(1, Number(v) / 100)));
+        return;
+      }
       if (document.getElementById('targetSel').value === 'browser') {
         browserAudio.volume = Math.max(0, Math.min(1, Number(v) / 100));
         return;
@@ -1886,6 +2071,667 @@
         updateSleepBadge();
       }, 1000);
     })();
+  
+    // === v2.3.4: Auto-EQ per Output Profile + Crossfade + Synced Lyrics / Karaoke ===
+
+
+    function getEqProfileKey() {
+      const sel = document.getElementById('targetSel');
+      const v = sel ? (sel.value || 'browser') : 'browser';
+      return v;
+    }
+    function getEqProfileLabel() {
+      const sel = document.getElementById('targetSel');
+      if (!sel || !sel.options || sel.selectedIndex < 0) return 'Thiết bị này';
+      return sel.options[sel.selectedIndex].text || sel.value || 'Thiết bị này';
+    }
+    function saveCurrentEqProfile() {
+      const k = getEqProfileKey();
+      eqProfiles[k] = {
+        enabled: !!eqState.enabled,
+        preamp: Number(eqState.preamp || 0),
+        preset: eqState.preset || 'flat',
+        bands: [...(eqState.bands || [0,0,0,0,0,0,0,0,0,0])]
+      };
+      try { localStorage.setItem('tbv_eq_profiles_v1', JSON.stringify(eqProfiles)); } catch (e) {}
+    }
+    function loadEqProfileForTarget(applyToServer = false) {
+      const k = getEqProfileKey();
+      const saved = eqProfiles[k];
+      if (saved && Array.isArray(saved.bands) && saved.bands.length === 10) {
+        eqState = {
+          enabled: !!saved.enabled,
+          preamp: Number(saved.preamp || 0),
+          preset: saved.preset || 'custom',
+          bands: [...saved.bands]
+        };
+        if (eqState.enabled && k === 'browser' && !browserAudio.paused && browserAudio.src) ensureBrowserEqGraph();
+        applyBrowserEq();
+        updateEqBadgeUi();
+        if (applyToServer && k !== 'browser') {
+          fetch('./api/eq', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(eqState)
+          }).catch(() => {});
+        }
+      }
+      const lbl = document.getElementById('eqProfileName');
+      if (lbl) lbl.textContent = getEqProfileLabel();
+    }
+    function setCrossfadeSec(val) {
+      crossfadeSec = Math.max(0, Math.min(8, Number(val || 0)));
+      try { localStorage.setItem('tbv_crossfade_sec', String(crossfadeSec)); } catch (e) {}
+      const sel = document.getElementById('crossfadeSel');
+      if (sel) sel.value = String(crossfadeSec);
+      fetch('./api/crossfade', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ seconds: crossfadeSec })
+      }).catch(() => {});
+      toast(crossfadeSec > 0 ? `🔀 Bật chuyển bài êm ${crossfadeSec} giây (cả Web & Loa 3.5mm)` : '🔀 Đã tắt Crossfade');
+    }
+    (async () => {
+      try {
+        const r = await fetch('./api/crossfade');
+        const d = await r.json();
+        if (d && d.success && typeof d.seconds === 'number') {
+          crossfadeSec = Math.max(0, Math.min(8, Number(d.seconds)));
+          try { localStorage.setItem('tbv_crossfade_sec', String(crossfadeSec)); } catch (e) {}
+          const sel = document.getElementById('crossfadeSel');
+          if (sel) sel.value = String(crossfadeSec);
+        }
+      } catch (e) {}
+    })();
+
+    // Crossfade smooth volume fade-in on new browser track
+    browserAudio.addEventListener('play', () => {
+      crossfadeTriggeredForSrc = '';
+      if (crossfadeSec > 0 && document.getElementById('targetSel').value === 'browser') {
+        const targetVol = Math.max(0, Math.min(1, Number(document.getElementById('volRange').value || 85) / 100));
+        if (browserAudio.currentTime < 1.5 && targetVol > 0.05) {
+          browserAudio.volume = 0.05;
+          const steps = 12;
+          const durMs = Math.min(2000, crossfadeSec * 400);
+          let step = 0;
+          const iv = setInterval(() => {
+            step++;
+            if (browserAudio.paused || step >= steps) {
+              browserAudio.volume = targetVol;
+              clearInterval(iv);
+            } else {
+              browserAudio.volume = Math.min(targetVol, 0.05 + (targetVol - 0.05) * (step / steps));
+            }
+          }, Math.max(40, Math.floor(durMs / steps)));
+        }
+      }
+    });
+
+    // Crossfade smooth fade-out before track ends
+    browserAudio.addEventListener('timeupdate', () => {
+      if (crossfadeSec <= 0) return;
+      if (document.getElementById('targetSel').value !== 'browser') return;
+      if (!appState.queue || !appState.queue.length) return;
+      const d = browserAudio.duration;
+      const t = browserAudio.currentTime;
+      if (!isFinite(d) || d <= crossfadeSec + 3) return;
+      const rem = d - t;
+      if (rem <= crossfadeSec && rem > 0.25) {
+        const baseVol = Math.max(0, Math.min(1, Number(document.getElementById('volRange').value || 85) / 100));
+        browserAudio.volume = Math.max(0.02, baseVol * (rem / crossfadeSec));
+        if (rem <= 0.65 && crossfadeTriggeredForSrc !== browserAudio.src) {
+          crossfadeTriggeredForSrc = browserAudio.src;
+          ctrl('next');
+        }
+      }
+    });
+
+    // === Synced Lyrics & Fullscreen Karaoke ===
+    let lyricsData = { key: '', synced: [], plain: '', source: '' };
+    let lyricsActiveIdx = -1;
+    let lyricsModalOpen = false;
+
+    function getCurrentPlaybackSec() {
+      const target = document.getElementById('targetSel').value;
+      if (target === 'browser') return Number(browserAudio.currentTime || 0);
+      return Number(appState.elapsed || 0);
+    }
+
+    function openLyricsModal() {
+      lyricsModalOpen = true;
+      document.getElementById('lyricsModal').classList.add('open');
+      loadLyricsForCurrent(false);
+    }
+    function closeLyricsModal() {
+      lyricsModalOpen = false;
+      if (document.fullscreenElement) {
+        try { document.exitFullscreen(); } catch (e) {}
+      }
+      document.getElementById('lyricsModal').classList.remove('open');
+    }
+    function toggleLyricsFullscreen() {
+      const box = document.getElementById('lyricsModal');
+      if (!document.fullscreenElement) {
+        if (box.requestFullscreen) box.requestFullscreen().catch(() => {});
+      } else {
+        if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      }
+    }
+
+    function renderLyricsBody() {
+      const body = document.getElementById('lyricsBody');
+      if (!body) return;
+      if (lyricsData.synced && lyricsData.synced.length) {
+        body.innerHTML = lyricsData.synced.map((ln, i) =>
+          `<div class="lyric-line" id="lyr_${i}" onclick="seekToSeconds(${ln.t})">${esc(ln.text)}</div>`
+        ).join('');
+        lyricsActiveIdx = -1;
+        syncLyricsHighlight(true);
+      } else if (lyricsData.plain) {
+        body.innerHTML = `<div class="lyric-plain">${esc(lyricsData.plain)}</div>`;
+      } else {
+        body.innerHTML = '<div style="color:#94a3b8;margin-top:40px;">Chưa tìm thấy lời bài hát. Hãy gõ tên bài ngắn gọn vào ô bên trên rồi bấm <b>🔍 Tìm lại</b>.</div>';
+      }
+    }
+
+    function syncLyricsHighlight(forceScroll = false) {
+      if (!lyricsModalOpen || !lyricsData.synced || !lyricsData.synced.length) return;
+      const now = getCurrentPlaybackSec();
+      let idx = -1;
+      for (let i = 0; i < lyricsData.synced.length; i++) {
+        if (lyricsData.synced[i].t <= now + 0.25) idx = i;
+        else break;
+      }
+      if (idx !== lyricsActiveIdx || forceScroll) {
+        if (lyricsActiveIdx >= 0) {
+          const prev = document.getElementById('lyr_' + lyricsActiveIdx);
+          if (prev) prev.classList.remove('active');
+        }
+        lyricsActiveIdx = idx;
+        if (idx >= 0) {
+          const curEl = document.getElementById('lyr_' + idx);
+          if (curEl) {
+            curEl.classList.add('active');
+            curEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }
+      }
+    }
+
+    async function loadLyricsForCurrent(force = false, manualQ = '') {
+      const cur = appState.current;
+      const titleEl = document.getElementById('lyricsTrackTitle');
+      const metaEl = document.getElementById('lyricsSourceMeta');
+      const body = document.getElementById('lyricsBody');
+      if (!cur || !cur.title) {
+        if (titleEl) titleEl.textContent = '🎤 Lời bài hát';
+        if (metaEl) metaEl.textContent = 'Chưa có bài hát nào đang phát';
+        if (body) body.innerHTML = '<div style="color:#94a3b8;margin-top:40px;">Hãy chọn phát một bài hát trước nhé!</div>';
+        return;
+      }
+      const key = `${manualQ}|${cur.id || ''}|${cur.title}`;
+      if (!force && lyricsData.key === key) {
+        syncLyricsHighlight(true);
+        return;
+      }
+      if (titleEl) titleEl.textContent = '🎤 ' + cur.title;
+      if (metaEl) metaEl.textContent = '⏳ Đang tìm lời đồng bộ (Local .lrc / LRCLIB)...';
+      if (body) body.innerHTML = '<div style="color:#94a3b8;margin-top:40px;">⏳ Đang tìm lời bài hát...</div>';
+      const qs = new URLSearchParams({
+        title: cur.title || '',
+        artist: cur.artist || cur.channel || '',
+        duration: String(Math.round(Number(cur.duration || 0))),
+        src: cur.type === 'nas' ? (cur.src || activeNasSrc || '') : '',
+        path: cur.type === 'nas' ? (cur.id || '') : '',
+        q: manualQ || ''
+      });
+      try {
+        const res = await fetch('./api/lyrics?' + qs.toString());
+        const d = await res.json();
+        lyricsData = {
+          key,
+          synced: d.success ? (d.synced || []) : [],
+          plain: d.success ? (d.plain || '') : '',
+          source: d.success ? (d.source || 'LRCLIB') : ''
+        };
+        if (d.success) {
+          const syncTag = lyricsData.synced.length ? `Đồng bộ ${lyricsData.synced.length} dòng (chạm dòng để tua)` : 'Lời văn bản (không có mốc thời gian)';
+          if (metaEl) metaEl.textContent = `Nguồn: ${lyricsData.source} • ${syncTag}`;
+        } else {
+          if (metaEl) metaEl.textContent = d.message || 'Không tìm thấy lời bài hát';
+        }
+        renderLyricsBody();
+      } catch (e) {
+        if (metaEl) metaEl.textContent = 'Lỗi kết nối khi tìm lời bài hát';
+      }
+    }
+
+    function searchLyricsManual() {
+      const q = (document.getElementById('lyricsSearchInput')?.value || '').trim();
+      if (!q) return toast('⚠️ Nhập tên bài hát cần tìm!');
+      loadLyricsForCurrent(true, q);
+    }
+
+  
+    // === TBV SMART NATIVE ANDROID (CAST + BLUETOOTH + LOCKSCREEN) + IPHONE AIRPLAY + VOICE SEARCH (v2.4.0) ===
+    var nativeCastState = { connected: false, deviceName: '' };
+    var nativeCastDevices = [];
+    var nativeBtDiscovered = [];
+    var voiceRec = null;
+    var lastPlayedItemForCast = null;
+
+    function isNativeAndroid() {
+      return typeof window.TBVNative !== 'undefined' && window.TBVNative !== null;
+    }
+
+    function isNativeCastConnected() {
+      return isNativeAndroid() && !!nativeCastState.connected;
+    }
+
+    function updateNativeCastUi() {
+      const btn = document.getElementById('nativeCastBtn');
+      const statusBox = document.getElementById('nativeCastStatusBox');
+      const nowBtn = document.getElementById('nativeCastNowBtn');
+      const discBtn = document.getElementById('nativeCastDiscBtn');
+      if (btn) {
+        if (nativeCastState.connected) {
+          btn.style.background = 'linear-gradient(135deg,#0284c7,#10b981)';
+          btn.style.color = '#fff';
+          btn.title = 'Đang kết nối TV: ' + nativeCastState.deviceName;
+        } else {
+          btn.style.background = '';
+          btn.style.color = '';
+          btn.title = 'Chiếu TV Wi-Fi (Chromecast / Android TV)';
+        }
+      }
+      if (statusBox) {
+        statusBox.innerHTML = nativeCastState.connected
+          ? '✅ Đang kết nối TV: <b>' + esc(nativeCastState.deviceName || 'Android TV') + '</b><br><span style="font-size:11px;opacity:.85;">Mọi bài bấm Nghe / Xem sẽ tự chiếu thẳng lên TV này!</span>'
+          : 'Chưa kết nối TV nào trong mạng Wi-Fi này. Bấm <b>Chọn TV trong Wi-Fi</b> để tìm Android TV / Chromecast nhà bạn.';
+      }
+      if (nowBtn) nowBtn.style.display = nativeCastState.connected ? 'inline-flex' : 'none';
+      if (discBtn) discBtn.style.display = nativeCastState.connected ? 'inline-flex' : 'none';
+    }
+
+    function renderNativeCastDevices() {
+      const box = document.getElementById('nativeCastDevicesList');
+      if (!box) return;
+      if (!nativeCastDevices.length) {
+        box.innerHTML = '<div style="font-size:12px;color:#94a3b8;padding:8px 0;">Chưa thấy TV nào — hãy đảm bảo điện thoại và TV đang bắt cùng Wi-Fi, hoặc bấm <b>Chọn TV trong Wi-Fi</b> ở trên.</div>';
+        return;
+      }
+      box.innerHTML = nativeCastDevices.map(d => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 10px;border-radius:10px;background:rgba(255,255,255,0.06);gap:8px;">
+          <div style="min-width:0;">
+            <div style="font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📺 ${esc(d.name)}</div>
+            <div style="font-size:11px;color:#94a3b8;">${esc(d.description || 'Chromecast / Android TV')}</div>
+          </div>
+          <button class="abtn primary" style="flex:0 0 auto;padding:6px 10px;" onclick="connectNativeCastDevice('${encodeURIComponent(d.id)}')">${d.isSelected ? 'Đã nối' : 'Kết nối'}</button>
+        </div>
+      `).join('');
+    }
+
+    function openNativeCastModal() {
+      if (!isNativeAndroid()) {
+        toast('📺 Tính năng quét TV Wi-Fi có trong app TBV_Smart.apk v2.0 trên Android');
+        return;
+      }
+      window.TBVNative.requestPermissions('cast');
+      window.TBVNative.castStartDiscovery();
+      try {
+        nativeCastState = JSON.parse(window.TBVNative.castGetStatus() || '{}');
+        nativeCastDevices = JSON.parse(window.TBVNative.castGetDevices() || '[]');
+      } catch (e) {}
+      updateNativeCastUi();
+      renderNativeCastDevices();
+      document.getElementById('nativeCastModal').style.display = 'flex';
+    }
+
+    function closeNativeCastModal() {
+      document.getElementById('nativeCastModal').style.display = 'none';
+    }
+
+    function openNativeCastSystemPicker() {
+      if (!isNativeAndroid()) return;
+      closeNativeCastModal();
+      window.TBVNative.castOpenPicker();
+    }
+
+    function connectNativeCastDevice(encId) {
+      if (!isNativeAndroid()) return;
+      window.TBVNative.castConnect(decodeURIComponent(encId));
+      toast('⏳ Đang kết nối TV...');
+    }
+
+    function disconnectNativeCast() {
+      if (!isNativeAndroid()) return;
+      window.TBVNative.castDisconnect();
+      nativeCastState = { connected: false, deviceName: '' };
+      updateNativeCastUi();
+      toast('🔌 Đã ngắt kết nối TV');
+    }
+
+    async function castItemToNativeTv(item, mode) {
+      if (!isNativeCastConnected() || !item) return;
+      lastPlayedItemForCast = item;
+      toast('📺 Đang gửi lên ' + (nativeCastState.deviceName || 'TV') + '...');
+      try {
+        const res = await fetch('./api/cast-token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            type: item.type || 'youtube',
+            mode: mode || 'video',
+            id: item.id,
+            src: item.src || activeNasSrc || ''
+          })
+        });
+        const data = await res.json();
+        if (!data.success || !data.path) {
+          toast('⚠️ Không tạo được link chiếu TV');
+          return;
+        }
+        const absUrl = new URL(data.path, window.location.href).href;
+        const payload = {
+          url: absUrl,
+          title: item.title || 'TBV Media',
+          subtitle: item.channel || item.artist || 'TBV Smart',
+          imageUrl: item.thumb || '',
+          contentType: data.contentType || (mode === 'video' ? 'video/mp4' : 'audio/mpeg'),
+          positionMs: 0
+        };
+        window.TBVNative.castLoad(JSON.stringify(payload));
+        heroIsPlaying = true;
+        const pbtn = document.getElementById('playToggleBtn');
+        if (pbtn) pbtn.textContent = '⏸';
+        const nt = document.getElementById('nowTitle');
+        if (nt) nt.textContent = item.title || 'TBV Media';
+        const hs = document.getElementById('heroStatus');
+        if (hs) hs.textContent = '📺 ĐANG CHIẾU: ' + (nativeCastState.deviceName || 'TV');
+        toast('✅ Đã chiếu lên ' + (nativeCastState.deviceName || 'TV'));
+      } catch (e) {
+        toast('⚠️ Lỗi gửi luồng lên TV');
+      }
+    }
+
+    function castCurrentToNativeTv() {
+      const cur = lastPlayedItemForCast || appState.current;
+      if (!cur) { toast('⚠️ Chưa có bài nào đang phát'); return; }
+      closeNativeCastModal();
+      castItemToNativeTv(cur, cur.type === 'youtube' ? 'video' : 'audio');
+    }
+
+    // === BLUETOOTH MODAL (ANDROID NATIVE) ===
+    function openNativeBtModal() {
+      if (!isNativeAndroid()) return;
+      window.TBVNative.requestPermissions('bluetooth');
+      nativeBtDiscovered = [];
+      refreshNativeBtModal();
+      document.getElementById('nativeBtModal').style.display = 'flex';
+    }
+
+    function closeNativeBtModal() {
+      if (isNativeAndroid()) window.TBVNative.btStopScan();
+      document.getElementById('nativeBtModal').style.display = 'none';
+    }
+
+    function refreshNativeBtModal() {
+      if (!isNativeAndroid()) return;
+      const routeBox = document.getElementById('nativeBtRouteBox');
+      const listBox = document.getElementById('nativeBtList');
+      try {
+        const route = JSON.parse(window.TBVNative.btGetAudioRoute() || '{}');
+        const icon = route.type === 'bluetooth' ? '🎧' : (route.type === 'wired' ? '🔌' : '🔊');
+        if (routeBox) routeBox.innerHTML = icon + ' Đang phát qua: <b>' + esc(route.name || 'Loa điện thoại') + '</b>';
+      } catch (e) {}
+
+      let paired = [];
+      try { paired = JSON.parse(window.TBVNative.btGetPaired() || '[]'); } catch (e) {}
+      const combined = [];
+      const seen = new Set();
+      paired.forEach(d => { seen.add(d.address); combined.push({ ...d, paired: true }); });
+      nativeBtDiscovered.forEach(d => { if (!seen.has(d.address)) { seen.add(d.address); combined.push(d); } });
+
+      if (!listBox) return;
+      if (!combined.length) {
+        listBox.innerHTML = '<div style="font-size:12px;color:#94a3b8;padding:8px 0;">Chưa thấy loa Bluetooth nào. Bấm <b>Quét loa xung quanh</b> hoặc <b>Cài đặt BT</b>.</div>';
+        return;
+      }
+      listBox.innerHTML = combined.map(d => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 10px;border-radius:10px;background:rgba(255,255,255,0.06);gap:8px;">
+          <div style="min-width:0;">
+            <div style="font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${d.isAudio ? '🔊' : '📶'} ${esc(d.name || d.address)}</div>
+            <div style="font-size:11px;color:#94a3b8;">${d.connected ? '🟢 Đang kết nối âm thanh' : (d.paired ? 'Đã ghép đôi' : 'Thiết bị mới tìm thấy')}</div>
+          </div>
+          <button class="abtn primary" style="flex:0 0 auto;padding:6px 10px;" onclick="pairOrConnectBt('${encodeURIComponent(d.address)}')">${d.paired ? 'Kết nối' : 'Ghép đôi'}</button>
+        </div>
+      `).join('');
+    }
+
+    function startNativeBtScan() {
+      if (!isNativeAndroid()) return;
+      nativeBtDiscovered = [];
+      const btn = document.getElementById('nativeBtScanBtn');
+      if (btn) btn.textContent = '⏳ Đang quét loa...';
+      const ok = window.TBVNative.btStartScan();
+      if (!ok) {
+        if (btn) btn.textContent = '🔍 Quét loa xung quanh';
+        toast('⚠️ Hãy cấp quyền Bluetooth và bật Bluetooth trên điện thoại');
+      }
+    }
+
+    function pairOrConnectBt(encAddr) {
+      if (!isNativeAndroid()) return;
+      window.TBVNative.btPair(decodeURIComponent(encAddr));
+      toast('🎧 Đang mở kết nối Bluetooth...');
+    }
+
+    // === IPHONE SAFARI AIRPLAY 1-TAP ===
+    function triggerAirPlay(preferVideo) {
+      const vp = document.getElementById('videoPlayer');
+      const el = (preferVideo && vp && vp.src) ? vp : browserAudio;
+      if (el && typeof el.webkitShowPlaybackTargetPicker === 'function') {
+        el.webkitShowPlaybackTargetPicker();
+      } else {
+        toast('📡 AirPlay chỉ hỗ trợ trên trình duyệt Safari của iPhone / iPad');
+      }
+    }
+
+    // === VOICE SEARCH (MICRO — LIVE TRANSCRIPT + AUTO-STOP + TOGGLE) ===
+    var voiceActive = false;
+    var voiceStopTimer = null;
+    var voiceLatestText = '';
+
+    function resetVoiceUi() {
+      voiceActive = false;
+      if (voiceStopTimer) { clearTimeout(voiceStopTimer); voiceStopTimer = null; }
+      const btn = document.getElementById('voiceSearchBtn');
+      if (btn) { btn.style.background = ''; btn.style.color = ''; }
+    }
+
+    function startVoiceSearch() {
+      if (voiceActive && voiceRec) {
+        try { voiceRec.stop(); } catch (e) {}
+        resetVoiceUi();
+        if (voiceLatestText.trim()) doSearch(16);
+        return;
+      }
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        toast('⚠️ Trình duyệt chưa hỗ trợ giọng nói — hãy bấm ô tìm kiếm để dùng Mic bàn phím iPhone');
+        return;
+      }
+      if (isNativeAndroid()) {
+        window.TBVNative.requestPermissions('mic');
+      }
+      const btn = document.getElementById('voiceSearchBtn');
+      voiceLatestText = '';
+      try {
+        if (voiceRec) { try { voiceRec.abort(); } catch (e) {} voiceRec = null; }
+        voiceRec = new SR();
+        voiceRec.lang = 'vi-VN';
+        voiceRec.continuous = false;
+        voiceRec.interimResults = true;
+        voiceRec.maxAlternatives = 1;
+
+        voiceRec.onstart = () => {
+          voiceActive = true;
+          if (btn) { btn.style.background = '#ef4444'; btn.style.color = '#fff'; }
+          toast('🎙️ Đang nghe... Hãy nói tên bài hát');
+          if (voiceStopTimer) clearTimeout(voiceStopTimer);
+          voiceStopTimer = setTimeout(() => {
+            if (voiceActive && voiceRec) {
+              try { voiceRec.stop(); } catch (e) {}
+            }
+          }, 6500);
+        };
+
+        voiceRec.onresult = (ev) => {
+          let transcript = '';
+          let isFinal = false;
+          for (let i = 0; i < ev.results.length; i++) {
+            transcript += ev.results[i][0]?.transcript || '';
+            if (ev.results[i].isFinal) isFinal = true;
+          }
+          transcript = transcript.trim();
+          if (transcript) {
+            voiceLatestText = transcript;
+            const inp = document.getElementById('searchInput');
+            if (inp) inp.value = transcript;
+            if (isFinal) {
+              try { voiceRec.stop(); } catch (e) {}
+              toast('🔎 Đang tìm: ' + transcript);
+              doSearch(16);
+              voiceLatestText = '';
+            }
+          }
+        };
+
+        voiceRec.onerror = (ev) => {
+          const code = ev?.error || '';
+          if (code === 'not-allowed' || code === 'service-not-allowed') {
+            toast('⚠️ Hãy cấp quyền Micro & bật "Đọc chính tả" trong Cài đặt iPhone (hoặc dùng Mic bàn phím)');
+          } else if (code === 'no-speech') {
+            toast('⚠️ Không nghe thấy tiếng nói, thử nói gần Micro hơn');
+          } else if (code !== 'aborted') {
+            toast('⚠️ Lỗi Micro (' + (code || 'unknown') + ') — thử dùng Mic trên bàn phím iPhone');
+          }
+          resetVoiceUi();
+        };
+
+        voiceRec.onend = () => {
+          const pending = voiceLatestText.trim();
+          resetVoiceUi();
+          if (pending) {
+            voiceLatestText = '';
+            toast('🔎 Đang tìm: ' + pending);
+            doSearch(16);
+          }
+        };
+
+        voiceRec.start();
+      } catch (e) {
+        resetVoiceUi();
+        toast('⚠️ Không mở được Micro');
+      }
+    }
+
+    // === INIT HARDWARE BRIDGE & LOCK-SCREEN SYNC ===
+    (function initTBVHardwareBridge() {
+      if (isNativeAndroid()) {
+        const cb = document.getElementById('nativeCastBtn');
+        const bb = document.getElementById('nativeBtBtn');
+        const mcb = document.getElementById('modalCastBtn');
+        if (cb) cb.style.display = 'inline-flex';
+        if (bb) bb.style.display = 'inline-flex';
+        if (mcb) mcb.style.display = 'inline-flex';
+        try {
+          window.TBVNative.castStartDiscovery();
+          nativeCastState = JSON.parse(window.TBVNative.castGetStatus() || '{}');
+          updateNativeCastUi();
+        } catch (e) {}
+
+        window.addEventListener('tbv-cast-state', (ev) => {
+          nativeCastState = ev.detail || { connected: false, deviceName: '' };
+          updateNativeCastUi();
+          if (nativeCastState.connected) {
+            toast('📺 Đã kết nối TV: ' + nativeCastState.deviceName);
+          }
+        });
+        window.addEventListener('tbv-cast-devices', (ev) => {
+          nativeCastDevices = Array.isArray(ev.detail) ? ev.detail : [];
+          renderNativeCastDevices();
+        });
+        window.addEventListener('tbv-bt-device', (ev) => {
+          if (ev.detail && ev.detail.address) {
+            nativeBtDiscovered.push(ev.detail);
+            refreshNativeBtModal();
+          }
+        });
+        window.addEventListener('tbv-bt-scan-done', () => {
+          const btn = document.getElementById('nativeBtScanBtn');
+          if (btn) btn.textContent = '🔍 Quét loa xung quanh';
+          refreshNativeBtModal();
+        });
+        window.addEventListener('tbv-media-action', (ev) => {
+          const act = ev.detail?.action;
+          if (act === 'play') ctrl('resume');
+          else if (act === 'pause') ctrl('pause');
+          else if (act === 'next') ctrl('next');
+          else if (act === 'prev') ctrl('prev');
+        });
+
+        // Sync lock-screen Foreground Service with browserAudio
+        if (typeof browserAudio !== 'undefined' && browserAudio) {
+          browserAudio.addEventListener('play', () => {
+            const cur = appState.current;
+            window.TBVNative.mediaUpdateNotification(
+              cur?.title || 'TBV Media',
+              cur?.channel || cur?.artist || 'Đang phát nhạc',
+              true
+            );
+          });
+          browserAudio.addEventListener('pause', () => {
+            const cur = appState.current;
+            window.TBVNative.mediaUpdateNotification(
+              cur?.title || 'TBV Media',
+              cur?.channel || cur?.artist || 'Đã tạm dừng',
+              false
+            );
+          });
+        }
+      } else {
+        // Show AirPlay button on iPhone / iPad Safari
+        const hasAirPlay = typeof window.WebKitPlaybackTargetAvailabilityEvent !== 'undefined'
+          || (typeof browserAudio !== 'undefined' && browserAudio && typeof browserAudio.webkitShowPlaybackTargetPicker === 'function');
+        if (hasAirPlay) {
+          const ab = document.getElementById('airplayBtn');
+          const mab = document.getElementById('modalAirplayBtn');
+          if (ab) ab.style.display = 'inline-flex';
+          if (mab) mab.style.display = 'inline-flex';
+        }
+      }
+    })();
+
   </script>
+
+  <div id="lyricsModal" class="lyrics-overlay">
+    <div class="lyrics-top">
+      <div style="min-width:0;flex:1;">
+        <div id="lyricsTrackTitle" style="font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🎤 Lời bài hát</div>
+        <div id="lyricsSourceMeta" style="font-size:11.5px;color:#94a3b8;">Đang đồng bộ...</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-shrink:0;">
+        <button class="abtn" style="padding:6px 11px;font-size:12px;" onclick="toggleLyricsFullscreen()">📺 Karaoke toàn màn hình</button>
+        <button class="abtn" style="padding:6px 11px;font-size:12px;background:rgba(239,68,68,0.2);color:#fca5a5;" onclick="closeLyricsModal()">✕ Đóng</button>
+      </div>
+    </div>
+    <div class="lyrics-search">
+      <input id="lyricsSearchInput" placeholder="Sai tên bài? Gõ tên bài hát / ca sĩ để tìm lại trên LRCLIB..." onkeydown="if(event.key==='Enter') searchLyricsManual()">
+      <button class="abtn" style="flex:0 0 auto;padding:6px 14px;font-size:12px;" onclick="searchLyricsManual()">🔍 Tìm lại</button>
+    </div>
+    <div id="lyricsBody" class="lyrics-body">
+      <div style="color:#94a3b8;margin-top:40px;">Chọn một bài hát để xem lời đồng bộ...</div>
+    </div>
+  </div>
+
 </body>
 </html>

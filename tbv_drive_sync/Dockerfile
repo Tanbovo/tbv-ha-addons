@@ -4,7 +4,8 @@ ENV PYTHONUNBUFFERED=1 \
     DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends rclone curl ca-certificates && \
+    apt-get install -y --no-install-recommends rclone ffmpeg curl ca-certificates && \
+    pip install --no-cache-dir --upgrade telethon && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

@@ -1,0 +1,41 @@
+name: "TBV NVR AI"
+version: "3.0.1"
+slug: "tbv_nvr"
+description: "Đầu ghi Camera NVR chuyên nghiệp & AI v3.0: Live go2rtc, ghi 24/7, AI Nhận diện Người/Xe/Thú, Vùng báo động (Zone/ROI), Khuôn mặt Người nhà/Người lạ, Cảnh báo Lảng vảng, lưu ổ cứng/NAS SMB/Google Drive & Telegram"
+url: "https://github.com/Tanbovo/tbv-ha-addons"
+arch:
+  - amd64
+  - aarch64
+startup: services
+boot: auto
+init: false
+ingress: true
+ingress_port: 3033
+panel_icon: "mdi:cctv"
+panel_title: "TBV NVR AI"
+video: true
+map:
+  - media:rw
+  - share:rw
+ports:
+  3033/tcp: 3033
+  1984/tcp: null
+  8554/tcp: null
+ports_description:
+  3033/tcp: "TBV NVR AI Web UI & API"
+  1984/tcp: "go2rtc API (tuỳ chọn)"
+  8554/tcp: "go2rtc RTSP Relay (tuỳ chọn)"
+options:
+  storage_dir: "/media/tbv_nvr"
+  telegram_bot_token: ""
+  telegram_chat_id: ""
+  auto_download_ai_models: true
+  go2rtc_api_port: 1984
+  go2rtc_rtsp_port: 8554
+schema:
+  storage_dir: str
+  telegram_bot_token: password?
+  telegram_chat_id: str?
+  auto_download_ai_models: bool
+  go2rtc_api_port: port?
+  go2rtc_rtsp_port: port?

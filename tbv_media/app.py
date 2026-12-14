@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TBV Media v2.2.5 — Unified Media Center
+"""TBV Media v2.4.1 — Unified Media Center
 Runs identically as:
   - Home Assistant Add-on (auto-detected via SUPERVISOR_TOKEN, port 8099, Ingress)
   - Standalone Server on LXC 102 / Linux (port 8097, Nginx auth_request multi-user isolation)
@@ -40,7 +40,7 @@ OPTIONS_FILE = os.path.join(DATA_DIR, "options.json")
 STATE_FILE = os.path.join(DATA_DIR, "tbv_media_state.json")
 LEGACY_MUSIC_STATE = os.path.join(DATA_DIR, "tbv_music_state.json")
 
-AUDIO_EXTS = (".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma")
+AUDIO_EXTS = (".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma", ".dsf", ".dff", ".ape", ".wv", ".aiff", ".aif")
 VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi")
 MEDIA_EXTS = AUDIO_EXTS + VIDEO_EXTS
 
@@ -1665,20 +1665,30 @@ def _fmt_sample_rate(sr):
     return f"{khz:.1f} kHz"
 
 
-def _extract_bit_depth(stream):
+def _extract_bit_depth_num(stream):
+    codec = str(stream.get("codec_name") or "").lower()
+    fmt = str(stream.get("sample_fmt") or "").lower()
+    if codec.startswith("dsd"):
+        return (1, "1-bit DSD")
+    if "f64" in codec or fmt in ("dbl", "dblp"):
+        return (64, "64-bit Float")
+    if "f32" in codec or fmt in ("flt", "fltp"):
+        return (32, "32-bit Float")
     for k in ("bits_per_raw_sample", "bits_per_sample"):
         try:
             v = int(stream.get(k) or 0)
             if v > 0:
-                return f"{v}-bit"
+                return (v, f"{v}-bit")
         except Exception:
             pass
-    fmt = str(stream.get("sample_fmt") or "").lower()
-    codec = str(stream.get("codec_name") or "").lower()
-    for tag, bits in (("s32", 32), ("s24", 24), ("s16", 16), ("u8", 8), ("pcm_s32", 32), ("pcm_s24", 24), ("pcm_s16", 16)):
+    for tag, bits in (("pcm_s32", 32), ("s32", 32), ("pcm_s24", 24), ("s24", 24), ("pcm_s16", 16), ("s16", 16), ("u8", 8)):
         if tag in fmt or tag in codec:
-            return f"{bits}-bit"
-    return ""
+            return (bits, f"{bits}-bit")
+    return (0, "")
+
+
+def _extract_bit_depth(stream):
+    return _extract_bit_depth_num(stream)[1]
 
 
 def _probe_local_sync(full_path, ext_hint=""):
@@ -1736,12 +1746,47 @@ def _probe_local_sync(full_path, ext_hint=""):
             parts.append(f"{vc}/{ac}" if ac else vc)
         if br:
             parts.append(br)
+    tier = ""
+    badge = ""
+    if v_stream:
+        pass
     elif a_stream:
-        if not codec_label:
-            codec_label = str(a_stream.get("codec_name") or "AUDIO").upper()
+        raw_codec = str(a_stream.get("codec_name") or "").lower()
+        sr_hz = 0
+        try:
+            sr_hz = int(float(a_stream.get("sample_rate") or 0))
+        except Exception:
+            sr_hz = 0
+        bit_num, bits = _extract_bit_depth_num(a_stream)
+
+        if raw_codec.startswith("dsd"):
+            # ffprobe reports DSD byte-rate (352800 = DSD64, 705600 = DSD128, 1411200 = DSD256)
+            dsd_name = "DSD256" if sr_hz >= 1400000 else ("DSD128" if sr_hz >= 700000 else "DSD64")
+            codec_label = dsd_name
+            tier, badge = "hires", f"HI-RES {dsd_name}"
+        elif raw_codec in ("dts", "dca"):
+            codec_label = "DTS"
+            tier, badge = "dts", "DTS"
+        else:
+            if not codec_label:
+                codec_label = raw_codec.upper() or "AUDIO"
+            is_lossless_codec = (
+                raw_codec.startswith("pcm_")
+                or raw_codec in ("flac", "alac", "ape", "wavpack", "mlp", "truehd", "tta", "tak")
+            )
+            if is_lossless_codec and (bit_num >= 24 or sr_hz > 48000):
+                tier = "hires"
+                badge = f"HI-RES {bit_num}-BIT" if bit_num >= 24 else "HI-RES"
+            elif is_lossless_codec:
+                tier = "lossless"
+                badge = "LOSSLESS"
+
         parts.append(codec_label)
-        bits = _extract_bit_depth(a_stream)
-        sr = _fmt_sample_rate(a_stream.get("sample_rate"))
+        sr = "2.8 MHz" if (raw_codec.startswith("dsd") and sr_hz < 700000) else (
+            "5.6 MHz" if (raw_codec.startswith("dsd") and sr_hz < 1400000) else (
+                "11.2 MHz" if raw_codec.startswith("dsd") else _fmt_sample_rate(sr_hz)
+            )
+        )
         if bits and sr:
             parts.append(f"{bits} / {sr}")
         elif sr:
@@ -1763,6 +1808,8 @@ def _probe_local_sync(full_path, ext_hint=""):
         "summary": " · ".join(parts),
         "duration": dur,
         "codec": codec_label,
+        "tier": tier,
+        "badge": badge,
     }
     _PROBE_CACHE[cache_key] = info
     return info
@@ -2014,14 +2061,21 @@ def _probe_stream_codec(full_path):
         _CODEC_CACHE.clear()
     out = subprocess.check_output(
         ["ffprobe", "-v", "quiet", "-select_streams", "a:0",
-         "-show_entries", "stream=codec_name,channels", "-of", "json", full_path],
+         "-show_entries", "stream=codec_name,channels,sample_rate,sample_fmt,bits_per_raw_sample,bits_per_sample", "-of", "json", full_path],
         timeout=5, stderr=subprocess.DEVNULL
     )
     data = json.loads(out.decode("utf-8", errors="ignore") or "{}")
     st0 = (data.get("streams") or [{}])[0]
+    bit_num, _ = _extract_bit_depth_num(st0)
+    try:
+        sr_hz = int(float(st0.get("sample_rate") or 0))
+    except Exception:
+        sr_hz = 0
     res = {
         "codec": str(st0.get("codec_name") or "").lower(),
         "channels": int(st0.get("channels") or 0),
+        "bits": bit_num,
+        "sample_rate": sr_hz,
     }
     _CODEC_CACHE[key] = res
     return res
@@ -2066,10 +2120,31 @@ async def _get_or_transcode_cached(full_path, out_fmt="wav"):
             return final_path
         tmp_path = final_path + ".tmp"
         if ext == "wav":
-            cmd = [
-                "ffmpeg", "-nostdin", "-y", "-i", full_path, "-vn",
-                "-ac", "2", "-c:a", "pcm_s16le", "-f", "wav", tmp_path
-            ]
+            s_info = {}
+            try:
+                s_info = await asyncio.to_thread(_probe_stream_codec, full_path)
+            except Exception:
+                s_info = {}
+            s_codec = s_info.get("codec", "")
+            s_bits = int(s_info.get("bits") or 0)
+            s_sr = int(s_info.get("sample_rate") or 0)
+            if s_codec.startswith("dsd"):
+                # Decode DSD to Hi-Res 24-bit / 88.2 kHz PCM WAV
+                cmd = [
+                    "ffmpeg", "-nostdin", "-y", "-i", full_path, "-vn",
+                    "-ac", "2", "-ar", "88200", "-c:a", "pcm_s24le", "-f", "wav", tmp_path
+                ]
+            elif s_bits >= 24 or s_sr > 48000:
+                # Preserve Hi-Res 24-bit PCM WAV (keeps original sample rate)
+                cmd = [
+                    "ffmpeg", "-nostdin", "-y", "-i", full_path, "-vn",
+                    "-ac", "2", "-c:a", "pcm_s24le", "-f", "wav", tmp_path
+                ]
+            else:
+                cmd = [
+                    "ffmpeg", "-nostdin", "-y", "-i", full_path, "-vn",
+                    "-ac", "2", "-c:a", "pcm_s16le", "-f", "wav", tmp_path
+                ]
         elif ext == "flac":
             cmd = [
                 "ffmpeg", "-nostdin", "-y", "-i", full_path, "-vn",
@@ -2520,13 +2595,236 @@ async def handle_eq_post(request):
     })
 
 
+
+async def _apply_mpd_crossfade(sec: int):
+    sec = max(0, min(12, int(sec or 0)))
+    try:
+        cfg = get_mpd_cfg()
+        for hk, pk in (("mpd_35_host", "mpd_35_port"), ("mpd_bt_host", "mpd_bt_port")):
+            h = cfg.get(hk)
+            if h:
+                try:
+                    await mpd_command(h, cfg.get(pk) or 6600, [f"crossfade {sec}"])
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+
+async def handle_crossfade_get(request):
+    sec = max(0, min(12, int(STATE.get("crossfade") or 0)))
+    return web.json_response({"success": True, "seconds": sec})
+
+
+async def handle_crossfade_post(request):
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"success": False, "message": "Dữ liệu không hợp lệ"}, status=400)
+    sec = max(0, min(12, int(body.get("seconds") or 0)))
+    STATE["crossfade"] = sec
+    save_state()
+    await _apply_mpd_crossfade(sec)
+    return web.json_response({"success": True, "seconds": sec})
+
+
 async def on_startup_eq(app_obj):
     eq_cfg = _norm_eq(STATE.get("eq"))
     await _apply_any_alsa_eq(eq_cfg)
+    await _apply_mpd_crossfade(int(STATE.get("crossfade") or 0))
 
 app.on_startup.append(on_startup_eq)
+
+# === Synced Lyrics Engine (Local .lrc + Embedded Tags + LRCLIB) ===
+_LYRICS_CACHE = {}
+
+def _clean_lyrics_query(raw_title):
+    s = str(raw_title or "").strip()
+    s = re.sub(r"\.(mp3|flac|wav|m4a|aac|ogg|opus|wma|dsf|dff|ape|wv|aiff|aif|mp4|mkv)$", "", s, flags=re.I)
+    s = re.sub(r"^\s*(?:\(\d{1,3}\)|\[\d{1,3}\]|\d{1,3}[\.\-_\)])\s*", "", s)
+    s = re.sub(r"\[[^\]]*(?:wav|flac|mp3|dts|lossless|hi-?res|24-?96|320k|cd|official|mv|video|audio|lyric|hd|4k)[^\]]*\]", "", s, flags=re.I)
+    s = re.sub(r"\([^\)]*(?:official|mv|music video|lyric|audio|live|hd|4k|remaster)[^\)]*\)", "", s, flags=re.I)
+    s = re.sub(r"[_]+", " ", s)
+    s = re.sub(r"\s+", " ", s).strip(" -·•")
+    return s
+
+def _parse_lrc_lines(lrc_text):
+    lines = []
+    for raw in str(lrc_text or "").splitlines():
+        matches = list(re.finditer(r"\[(\d{1,2}):(\d{2})(?:[\.:](\d{1,3}))?\]", raw))
+        if not matches:
+            continue
+        text = re.sub(r"\[\d{1,2}:\d{2}(?:[\.:]\d{1,3})?\]", "", raw).strip()
+        if not text:
+            continue
+        for m in matches:
+            mm = int(m.group(1))
+            ss = int(m.group(2))
+            frac = m.group(3) or "0"
+            if len(frac) == 1:
+                ms = int(frac) * 100
+            elif len(frac) == 2:
+                ms = int(frac) * 10
+            else:
+                ms = int(frac[:3])
+            t = round(mm * 60 + ss + ms / 1000.0, 2)
+            lines.append({"t": t, "text": text})
+    lines.sort(key=lambda x: x["t"])
+    return lines
+
+def _read_local_lyrics_sync(full_path):
+    # 1. Sidecar .lrc file
+    base, _ = os.path.splitext(full_path)
+    for cand in (base + ".lrc", base + ".LRC"):
+        if os.path.isfile(cand):
+            try:
+                raw = open(cand, "r", encoding="utf-8", errors="ignore").read()
+                synced = _parse_lrc_lines(raw)
+                if synced or raw.strip():
+                    return {"source": "File .lrc", "synced": synced, "plain": raw.strip()}
+            except Exception:
+                pass
+    # 2. Embedded lyrics via ffprobe
+    try:
+        out = subprocess.check_output(
+            ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", full_path],
+            timeout=4, stderr=subprocess.DEVNULL
+        )
+        tags = (json.loads(out.decode("utf-8", errors="ignore") or "{}").get("format") or {}).get("tags") or {}
+        for k, v in tags.items():
+            kl = str(k).lower()
+            if any(x in kl for x in ("lyric", "uslt", "sylt")) and str(v or "").strip():
+                raw = str(v).strip()
+                synced = _parse_lrc_lines(raw)
+                return {"source": "Lời nhúng trong file", "synced": synced, "plain": raw}
+    except Exception:
+        pass
+    return None
+
+async def _fetch_lrclib(title, artist="", duration=0, custom_q=""):
+    q_clean = _clean_lyrics_query(custom_q or title)
+    if not q_clean:
+        return None
+    headers = {"User-Agent": "TBV-Media/2.3.0 (https://github.com/Tanbovo/tbv-ha-addons)"}
+    timeout = ClientTimeout(total=8)
+    async with ClientSession(timeout=timeout, headers=headers) as sess:
+        # Try exact /api/get when artist & title available and no custom override
+        if not custom_q and artist and q_clean:
+            params = {"track_name": q_clean, "artist_name": artist}
+            if duration and duration > 10:
+                params["duration"] = str(int(duration))
+            try:
+                async with sess.get("https://lrclib.net/api/get", params=params) as r:
+                    if r.status == 200:
+                        d = await r.json()
+                        sl = d.get("syncedLyrics") or ""
+                        pl = d.get("plainLyrics") or ""
+                        if sl or pl:
+                            return {
+                                "source": "LRCLIB",
+                                "track": d.get("trackName") or q_clean,
+                                "artist": d.get("artistName") or artist,
+                                "synced": _parse_lrc_lines(sl),
+                                "plain": pl.strip(),
+                            }
+            except Exception:
+                pass
+
+        # Fallback: /api/search with flexible query
+        queries = []
+        if custom_q:
+            queries.append(q_clean)
+        else:
+            if " - " in q_clean:
+                queries.append(q_clean)
+                parts = [p.strip() for p in q_clean.split(" - ") if p.strip()]
+                if len(parts) >= 2:
+                    queries.append(parts[1] + " " + parts[0])
+                    queries.append(parts[-1])
+            else:
+                if artist and artist.lower() not in q_clean.lower():
+                    queries.append(f"{q_clean} {artist}")
+                queries.append(q_clean)
+
+        seen_q = set()
+        for q in queries:
+            if not q or q in seen_q:
+                continue
+            seen_q.add(q)
+            try:
+                async with sess.get("https://lrclib.net/api/search", params={"q": q}) as r:
+                    if r.status != 200:
+                        continue
+                    arr = await r.json()
+                    if not isinstance(arr, list) or not arr:
+                        continue
+                    # Prefer synced lyrics, closest duration if provided
+                    def score(item):
+                        has_sync = 1 if item.get("syncedLyrics") else 0
+                        has_plain = 1 if item.get("plainLyrics") else 0
+                        dur_diff = abs(float(item.get("duration") or 0) - float(duration or 0)) if duration else 0
+                        return (-has_sync, -has_plain, dur_diff)
+                    arr.sort(key=score)
+                    best = arr[0]
+                    sl = best.get("syncedLyrics") or ""
+                    pl = best.get("plainLyrics") or ""
+                    if sl or pl:
+                        return {
+                            "source": "LRCLIB",
+                            "track": best.get("trackName") or q_clean,
+                            "artist": best.get("artistName") or "",
+                            "synced": _parse_lrc_lines(sl),
+                            "plain": pl.strip(),
+                        }
+            except Exception:
+                continue
+    return None
+
+async def handle_lyrics(request):
+    title = request.query.get("title", "").strip()
+    artist = request.query.get("artist", "").strip()
+    src_id = request.query.get("src", "").strip()
+    rel = request.query.get("path", "").strip()
+    custom_q = request.query.get("q", "").strip()
+    try:
+        dur = int(float(request.query.get("duration") or 0))
+    except Exception:
+        dur = 0
+
+    cache_key = f"{custom_q}|{src_id}|{rel}|{title}|{artist}"
+    if cache_key in _LYRICS_CACHE:
+        return web.json_response(_LYRICS_CACHE[cache_key])
+
+    res = None
+    # 1. Check local NAS .lrc or embedded tags if no manual override query
+    if not custom_q and src_id and rel:
+        src_obj = get_nas_source(src_id)
+        if src_obj and src_obj.get("kind") == "local":
+            try:
+                full_path, _ = _local_safe_join(src_obj["path"], rel)
+                res = await asyncio.to_thread(_read_local_lyrics_sync, full_path)
+            except Exception:
+                res = None
+
+    # 2. Fetch from LRCLIB
+    if not res:
+        res = await _fetch_lrclib(title, artist, dur, custom_q=custom_q)
+
+    if res:
+        payload = {"success": True, **res}
+    else:
+        payload = {"success": False, "message": "Chưa tìm thấy lời bài hát. Hãy thử gõ lại tên bài ngắn gọn rồi bấm Tìm lại!"}
+
+    if len(_LYRICS_CACHE) > 400:
+        _LYRICS_CACHE.clear()
+    _LYRICS_CACHE[cache_key] = payload
+    return web.json_response(payload)
+
 app.router.add_get("/api/eq", handle_eq_get)
+app.router.add_get("/api/lyrics", handle_lyrics)
 app.router.add_post("/api/eq", handle_eq_post)
+app.router.add_get("/api/crossfade", handle_crossfade_get)
+app.router.add_post("/api/crossfade", handle_crossfade_post)
 app.router.add_get("/api/nas/sources", handle_nas_sources_get)
 app.router.add_post("/api/nas/sources", handle_nas_sources_post)
 app.router.add_delete("/api/nas/sources/{sid}", handle_nas_sources_delete)
@@ -2540,6 +2838,127 @@ app.router.add_get("/stream/nas.flac", handle_stream_nas)
 app.router.add_get("/stream/nas.m4a", handle_stream_nas)
 app.router.add_get("/stream/nas-video", handle_stream_nas_video)
 
+
+# === SIGNED CAST STREAM TOKENS (v2.4.0 — Android Native Google Cast over WAN/Nginx) ===
+import secrets as _cast_secrets
+_CAST_TOKENS = {}
+_CAST_TOKEN_TTL = 10800  # 3 hours
+
+def _prune_cast_tokens():
+    now = time.time()
+    expired = [k for k, v in _CAST_TOKENS.items() if now >= v.get("exp", 0)]
+    for k in expired:
+        _CAST_TOKENS.pop(k, None)
+    if len(_CAST_TOKENS) > 250:
+        oldest = sorted(_CAST_TOKENS.items(), key=lambda kv: kv[1].get("exp", 0))[:100]
+        for k, _ in oldest:
+            _CAST_TOKENS.pop(k, None)
+
+async def handle_cast_token(request):
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"success": False, "message": "Invalid JSON"}, status=400)
+    item_type = str(body.get("type") or "youtube").lower()
+    mode = str(body.get("mode") or "audio").lower()
+    item_id = str(body.get("id") or "")
+    src = str(body.get("src") or "")
+    if not item_id:
+        return web.json_response({"success": False, "message": "Missing id"}, status=400)
+
+    if item_type == "radio":
+        internal_path = f"/stream/radio/{urllib.parse.quote(item_id)}.mp3"
+        filename = "radio.mp3"
+        content_type = "audio/mpeg"
+    elif item_type == "nas":
+        if mode == "video":
+            internal_path = f"/stream/nas-video?src={urllib.parse.quote(src)}&path={urllib.parse.quote(item_id)}"
+            filename = "video.mp4"
+            content_type = "video/mp4"
+        else:
+            lower_id = item_id.lower()
+            if lower_id.endswith(".flac"):
+                ext, content_type = ".flac", "audio/flac"
+            elif lower_id.endswith(".m4a"):
+                ext, content_type = ".m4a", "audio/mp4"
+            elif lower_id.endswith(".mp3"):
+                ext, content_type = ".mp3", "audio/mpeg"
+            else:
+                ext, content_type = ".wav", "audio/wav"
+            internal_path = f"/stream/nas{ext}?src={urllib.parse.quote(src)}&path={urllib.parse.quote(item_id)}&client=browser"
+            filename = f"audio{ext}"
+    else:
+        if mode == "video":
+            internal_path = f"/stream/video/{urllib.parse.quote(item_id)}.mp4"
+            filename = "video.mp4"
+            content_type = "video/mp4"
+        else:
+            internal_path = f"/stream/audio/{urllib.parse.quote(item_id)}.mp3"
+            filename = "audio.mp3"
+            content_type = "audio/mpeg"
+
+    _prune_cast_tokens()
+    tok = _cast_secrets.token_urlsafe(24)
+    _CAST_TOKENS[tok] = {
+        "internal_path": internal_path,
+        "content_type": content_type,
+        "exp": time.time() + _CAST_TOKEN_TTL,
+    }
+    return web.json_response({
+        "success": True,
+        "token": tok,
+        "path": f"./cast-stream/{tok}/{filename}",
+        "contentType": content_type,
+    })
+
+async def handle_cast_stream_options(request):
+    return web.Response(status=204, headers={
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+        "Access-Control-Allow-Headers": "Range, Content-Type, Accept",
+    })
+
+async def handle_cast_stream(request):
+    tok = request.match_info.get("tok", "")
+    entry = _CAST_TOKENS.get(tok)
+    if not entry or time.time() >= entry.get("exp", 0):
+        return web.Response(status=403, text="Cast token expired or invalid")
+
+    target_url = f"http://127.0.0.1:{PORT}{entry['internal_path']}"
+    fwd_headers = {}
+    if "Range" in request.headers:
+        fwd_headers["Range"] = request.headers["Range"]
+
+    timeout = aiohttp.ClientTimeout(total=None, connect=15, sock_read=60)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(target_url, headers=fwd_headers) as upstream:
+                resp_headers = {
+                    "Content-Type": upstream.headers.get("Content-Type", entry["content_type"]),
+                    "Accept-Ranges": upstream.headers.get("Accept-Ranges", "bytes"),
+                    "Access-Control-Allow-Origin": "*",
+                    "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges",
+                }
+                for h in ("Content-Length", "Content-Range"):
+                    if h in upstream.headers:
+                        resp_headers[h] = upstream.headers[h]
+                resp = web.StreamResponse(status=upstream.status, headers=resp_headers)
+                await resp.prepare(request)
+                async for chunk in upstream.content.iter_chunked(65536):
+                    if not chunk:
+                        break
+                    await resp.write(chunk)
+                await resp.write_eof()
+                return resp
+    except (ConnectionResetError, asyncio.CancelledError):
+        return web.Response(status=499)
+    except Exception as e:
+        return web.Response(status=502, text=f"Cast stream error: {e}")
+
+app.router.add_post("/api/cast-token", handle_cast_token)
+app.router.add_get("/cast-stream/{tok}/{fname}", handle_cast_stream)
+app.router.add_route("OPTIONS", "/cast-stream/{tok}/{fname}", handle_cast_stream_options)
+
 if __name__ == "__main__":
-    print(f"[TBV Media v2.2.5] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
+    print(f"[TBV Media v2.4.1] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
     web.run_app(app, host="0.0.0.0", port=PORT)

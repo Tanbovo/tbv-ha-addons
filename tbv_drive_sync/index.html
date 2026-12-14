@@ -108,12 +108,19 @@
     html[data-theme="light"] .dir-list, html[data-theme="light"] .q-item { background: #f8fafc; }
     html[data-theme="light"] .dir-chip { background: #fff; color: #0b1220; }
     html[data-theme="light"] .guide-box code { background: #e2e8f0; color: #0369a1; }
+    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 5px; }
+    .tab-btn { border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 9px; padding: 8px 6px; font-size: 12px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px; transition: all .15s; white-space: nowrap; }
+    .tab-btn:hover { color: var(--text); background: var(--card2); }
+    .tab-btn.active { background: linear-gradient(135deg, #0284c7, #38bdf8); color: #04101a; border-color: #38bdf8; }
+    .tab-pane { display: none; flex-direction: column; gap: 10px; }
+    .tab-pane.active { display: flex; }
+    html[data-theme="light"] .tab-btn.active { color: #fff; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="head">
-      <div class="brand">☁️ TBV Drive Sync <span style="font-size:11px;color:var(--muted);font-weight:600;">v2.0 • 24/7</span></div>
+      <div class="brand">☁️ TBV Drive Sync <span style="font-size:11px;color:var(--muted);font-weight:600;">v2.2.2 • 24/7</span></div>
       <div class="head-acts">
         <button class="btn sm primary" onclick="toggleSettingsBox()">⚙️ Cài đặt Drive &amp; NAS</button>
         <button class="btn sm" onclick="loadStorage()">🔄 Dung lượng</button>
@@ -134,11 +141,19 @@
       </div>
     </div>
 
+    <!-- THANH 3 TAB GỌN ĐẸP -->
+    <div class="tabs">
+      <button class="tab-btn active" id="tabBtn-drive" onclick="switchTab('drive')">☁️ Tải Drive / Link</button>
+      <button class="tab-btn" id="tabBtn-tg" onclick="switchTab('tg')">✈️ Telegram <span id="tgTabDot">●</span></button>
+      <button class="tab-btn" id="tabBtn-settings" onclick="switchTab('settings')">⚙️ Cài đặt</button>
+    </div>
+
+    <div id="tab-settings" class="tab-pane">
     <!-- PANEL CÀI ĐẶT GOOGLE DRIVE & KHO NAS -->
-    <div class="card" id="settingsBox" style="display:none;border-color:rgba(56,189,248,0.45);">
+    <div class="card" id="settingsBox" style="display:flex;border-color:rgba(56,189,248,0.45);">
       <div class="sec-row">
         <b style="color:var(--accent);font-size:13.5px;">⚙️ Cài đặt Google Drive &amp; Kho lưu trữ (NAS / HA)</b>
-        <button class="btn sm" onclick="toggleSettingsBox(false)">✕ Đóng</button>
+        <button class="btn sm" onclick="switchTab('drive')">⬅ Quay lại Tải file</button>
       </div>
 
       <!-- 1. Google Drive -->
@@ -159,7 +174,35 @@
 
       <!-- 2. Kho lưu trữ đích / NAS SMB -->
       <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
-        <b style="font-size:12.5px;">2. 💾 Quản lý Kho lưu trữ / NAS SMB mạng LAN</b>
+        
+      <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;">
+        <b style="font-size:12.5px;">🌐 1b. Thêm kho Cloud khác (MEGA.nz / OneDrive / Dropbox)</b>
+        <div class="guide-box">
+          • <b>MediaFire &amp; Link tải trực tiếp (HTTP/HTTPS)</b>: Dán vào là tải luôn, không cần cài đặt!<br>
+          • <b>MEGA.nz</b>: Nhập Email + Mật khẩu tài khoản MEGA bên dưới (không cần gõ lệnh).<br>
+          • <b>OneDrive / Dropbox</b>: Chạy <code>rclone authorize "onedrive"</code> hoặc <code>rclone authorize "dropbox"</code> trên PC rồi dán Token JSON vào bên dưới.
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <select id="cloudProvSel" onchange="toggleCloudProvFields()" style="max-width:220px;">
+            <option value="mega">MEGA.nz (Email + Mật khẩu)</option>
+            <option value="onedrive">OneDrive (Token rclone)</option>
+            <option value="dropbox">Dropbox (Token rclone)</option>
+          </select>
+          <span id="connectedRemotesBar" style="font-size:11.5px;color:var(--muted);"></span>
+        </div>
+        <div id="megaFields" class="form-grid">
+          <input id="megaEmail" placeholder="Email tài khoản MEGA.nz">
+          <input id="megaPass" type="password" placeholder="Mật khẩu MEGA.nz">
+        </div>
+        <div id="oauthCloudFields" style="display:none;">
+          <textarea id="cloudTokenText" rows="2" placeholder='Dán Token JSON {"access_token":"..."} từ rclone authorize'></textarea>
+        </div>
+        <div>
+          <button class="btn primary sm" onclick="saveCloudRemote()">🔗 Lưu &amp; Kết nối Cloud</button>
+        </div>
+      </div>
+
+      <b style="font-size:12.5px;">2. 💾 Quản lý Kho lưu trữ / NAS SMB mạng LAN</b>
         <div style="font-size:11.5px;color:var(--muted);">
           Mặc định đã có sẵn <b>/media</b> (tải về đây là <b>TBV Media</b> phát được ngay, gồm cả ổ NAS gắn trong HA Storage) và <b>/share</b>. Bạn có thể thêm thêm nhiều ổ <b>NAS SMB</b> bên ngoài:
         </div>
@@ -179,16 +222,43 @@
           </div>
         </div>
       </div>
+
+      <!-- 3. Đăng nhập Telegram -->
+      <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+        <b style="font-size:12.5px;">3. ✈️ Kết nối tài khoản Telegram (nhận nhạc 4 luồng từ Saved Messages)</b>
+        <div class="guide-box" style="margin:0;">
+          <b>Hướng dẫn lấy API ID &amp; API Hash (chỉ làm 1 lần — 1 phút):</b><br>
+          • <b>Bước 1:</b> Mở <code>https://my.telegram.org</code> → nhập SĐT (dạng <code>+84...</code>) → nhập mã xác nhận gửi về <b>ứng dụng Telegram</b> (không phải SMS).<br>
+          • <b>Bước 2:</b> Bấm <b>API development tools</b> → điền đại <i>App title</i> (VD: <code>TBV Sync</code>), <i>Short name</i> (VD: <code>tbvsync</code>), chọn <b>Other</b> → bấm <b>Create application</b>.<br>
+          • <b>Bước 3:</b> Copy 2 dòng <b>App api_id</b> (dãy số) và <b>App api_hash</b> dán vào 2 ô bên dưới, nhập SĐT rồi bấm <b>Gửi mã OTP</b> → nhập OTP là chạy 24/7!
+        </div>
+        <div class="form-grid">
+          <input id="tgApiId" placeholder="API ID (dãy số, VD: 12345678)">
+          <input id="tgApiHash" placeholder="API Hash (chuỗi chữ+số)">
+        </div>
+        <div class="row">
+          <input id="tgPhone" placeholder="Số điện thoại Telegram (VD: +84912345678)" style="flex:1;min-width:180px;">
+          <button class="btn primary sm" onclick="sendTgOtp()">📩 Gửi mã OTP</button>
+          <button class="btn danger sm" onclick="logoutTg()">🚪 Đăng xuất</button>
+        </div>
+        <div id="tgOtpRow" class="row" style="display:none;">
+          <input id="tgOtpCode" placeholder="Nhập mã OTP Telegram gửi về" style="flex:1;min-width:140px;">
+          <input id="tg2faPass" type="password" placeholder="Mật khẩu 2FA (nếu có)" style="flex:1;min-width:140px;">
+          <button class="btn primary sm" onclick="verifyTgOtp()">✅ Xác nhận đăng nhập</button>
+        </div>
+      </div>
+    </div>
     </div>
 
+    <div id="tab-drive" class="tab-pane active">
     <!-- FORM TẢI CHÍNH -->
     <div class="card">
       <div>
         <div class="sec-row" style="margin-bottom:5px;">
-          <span class="sec-title">1. Link Google Drive nguồn</span>
+          <span class="sec-title">1. Link nguồn (Google Drive / MediaFire / Link trực tiếp / MEGA / OneDrive / Dropbox)</span>
           <button class="btn sm" onclick="inspectLink()">🔍 Xem bên trong</button>
         </div>
-        <textarea id="srcLink" rows="2" placeholder="Dán 1 hoặc nhiều link Google Drive (mỗi link 1 dòng) — đang tải vẫn dán thêm vào hàng đợi được"></textarea>
+        <textarea id="srcLink" rows="2" placeholder="Dán link Google Drive, MediaFire, link tải trực tiếp HTTP/HTTPS, hoặc đường dẫn Cloud (VD: mega:Nhac, onedrive:Album, dropbox:Music) — mỗi link 1 dòng"></textarea>
       </div>
       <div id="inspectOut" style="font-size:11.5px;color:#cbd5e1;display:none;background:#0b1120;padding:8px;border-radius:9px;border:1px solid var(--border);max-height:160px;overflow-y:auto;"></div>
 
@@ -236,6 +306,11 @@
         </div>
       </div>
 
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--text);margin:2px 0 4px;">
+        <input type="checkbox" id="keepRootFolder" checked style="width:16px;height:16px;accent-color:var(--accent);cursor:pointer;">
+        <span>📁 Tự động tạo thư mục theo đúng tên gốc trên Google Drive (khuyên bật)</span>
+      </label>
+
       <div class="row" style="margin-top:2px;">
         <button class="btn ok" id="startBtn" onclick="startJob()" style="flex:1;">🚀 Bắt đầu chạy ngầm 24/7</button>
         <button class="btn danger" id="stopBtn" onclick="stopJob()" style="display:none;padding:10px 14px;">⏹ Dừng hiện tại</button>
@@ -261,8 +336,51 @@
         </div>
         <button class="btn sm" id="expandLogBtn" onclick="toggleExpandLog()">⤢ Phóng to</button>
       </div>
-      <div id="jobMeta" style="font-size:11.5px;color:var(--muted);line-height:1.4;">Chưa có tác vụ nào đang chạy. Đóng trình duyệt hay tắt điện thoại, Home Assistant vẫn tải ngầm 24/7.</div>
+      <div id="jobMeta" style="font-size:11.5px;color:var(--muted);line-height:1.4;">Chưa có tác vụ nào đang chạy. Đóng trình duyệt hay tắt điện thoại, hệ thống vẫn tải ngầm 24/7.</div>
       <div class="logbox" id="logBox">Sẵn sàng...</div>
+    </div>
+    </div>
+
+    <!-- TAB 2: ĐỒNG BỘ NHẠC TELEGRAM -->
+    <div id="tab-tg" class="tab-pane">
+      <div class="card" id="tgCard" style="border-color:rgba(56,189,248,0.35);">
+        <div class="sec-row">
+          <span class="sec-title">✈️ Đồng bộ Nhạc Telegram (4 luồng Turbo)</span>
+          <span class="badge idle" id="tgBadge">Đang kiểm tra…</span>
+        </div>
+        <div class="guide-box" style="margin:0;">
+          Forward file nhạc (<code>.flac</code>, <code>.wav</code>, <code>.mp3</code>, <code>.dsf</code>...) hoặc thẻ Album vào <b>Saved Messages (Tin nhắn đã lưu)</b> trên Telegram — tự động tải thẳng về kho và sắp xếp theo thư mục <code>Artist - Album</code>. Hỗ trợ lệnh nhanh <code>/album Tên</code>, <code>/auto</code>, <code>/status</code> ngay trong Telegram.
+        </div>
+
+        <div class="form-grid">
+          <div>
+            <label>Kho đích lưu nhạc Telegram</label>
+            <select id="tgDestSel"></select>
+          </div>
+          <div>
+            <label>Thư mục con (VD: NHAC/Telegram)</label>
+            <input id="tgSubPath" value="NHAC/Telegram" placeholder="NHAC/Telegram">
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div>
+            <label>Khóa tên Album thủ công (để trống = tự tách theo tag/caption)</label>
+            <input id="tgManualAlbum" placeholder="VD: Phương Phương Thảo - Nhạc Tuyển">
+          </div>
+          <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;">
+            <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:12px;">
+              <input type="checkbox" id="tgEnabledChk" checked style="width:auto;">
+              Bật lắng nghe 24/7
+            </label>
+            <button class="btn primary sm" onclick="saveTgSettings()">💾 Lưu cấu hình</button>
+            <button class="btn sm" onclick="switchTab('settings')">🔑 Đăng nhập / Đổi TK</button>
+          </div>
+        </div>
+
+        <div id="tgStatsLine" style="font-size:11.5px;color:var(--accent);"></div>
+        <div class="logbox" id="tgLogBox" style="height:240px;">Chưa có nhật ký Telegram...</div>
+      </div>
     </div>
   </div>
   <div class="toast" id="toast"></div>
@@ -296,11 +414,20 @@
       document.documentElement.setAttribute('data-theme', cur);
       try { localStorage.setItem('tbv_theme', cur); } catch (e) {}
     }
+    function switchTab(name) {
+      ['drive', 'tg', 'settings'].forEach(t => {
+        const pane = document.getElementById('tab-' + t);
+        const btn = document.getElementById('tabBtn-' + t);
+        if (pane) pane.classList.toggle('active', t === name);
+        if (btn) btn.classList.toggle('active', t === name);
+      });
+      if (name === 'settings') renderNewDestFields();
+      try { localStorage.setItem('tbv_ds_tab', name); } catch (e) {}
+    }
     function toggleSettingsBox(force) {
-      const b = document.getElementById('settingsBox');
-      const show = typeof force === 'boolean' ? force : (b.style.display === 'none');
-      b.style.display = show ? 'flex' : 'none';
-      if (show) renderNewDestFields();
+      if (force === false) return switchTab('drive');
+      const cur = document.getElementById('tab-settings')?.classList.contains('active');
+      switchTab((force === true || !cur) ? 'settings' : 'drive');
     }
     function toggleExpandLog() {
       const lb = document.getElementById('logBox');
@@ -337,6 +464,7 @@
         const d = await r.json();
         if (!d.success) return;
         destinations = d.destinations || [];
+        const rb = document.getElementById('connectedRemotesBar'); if (rb && d.remotes) { rb.innerHTML = 'Cloud đã gắn: ' + d.remotes.map(r => `<code style="cursor:pointer;margin-right:4px;" onclick="const ta=document.getElementById('srcLink');ta.value=(ta.value?ta.value+'\n':'')+this.textContent;">${esc(r)}:</code>`).join(''); }
         if (!activeDestId || !destinations.some(x => x.id === activeDestId)) {
           activeDestId = destinations.length ? destinations[0].id : '';
         }
@@ -498,7 +626,8 @@
         const d = await r.json();
         if (!d.success) { out.innerHTML = '⚠️ ' + esc(d.message); return; }
         const items = d.items || [];
-        out.innerHTML = `<b>Tìm thấy ${items.length} mục (ID: ${esc(d.id)}):</b><br>` +
+        const fnLine = d.folder_name ? `<div style="color:var(--accent);font-weight:700;margin-bottom:4px;">📁 Tên thư mục gốc: ${esc(d.folder_name)}</div>` : '';
+        out.innerHTML = fnLine + `<b>Tìm thấy ${items.length} mục (ID: ${esc(d.id)}):</b><br>` +
           items.slice(0, 40).map(x => `${x.IsDir ? '📁' : '📄'} ${esc(x.Name)} ${x.Size ? '(' + fmtBytes(x.Size) + ')' : ''}`).join('<br>');
       } catch (e) { out.innerHTML = '❌ Lỗi kiểm tra!'; }
     }
@@ -513,6 +642,7 @@
         dest_id: activeDestId,
         nas_path: nasPath,
         nas_sub: document.getElementById('nasSubInput').value.trim(),
+        keep_root_folder: document.getElementById('keepRootFolder').checked,
       };
       const r = await fetch('./api/start', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
       const d = await r.json();
@@ -582,9 +712,139 @@
       await loadDestinations();
       await loadNasDirs('');
       loadStorage();
+      try { const savedTab = localStorage.getItem('tbv_ds_tab'); if (savedTab) switchTab(savedTab); } catch (e) {}
       pollStatus();
+      pollTgStatus();
       setInterval(pollStatus, 2500);
+      setInterval(pollTgStatus, 3000);
     })();
+
+    let tgInitDone = false;
+    async function pollTgStatus() {
+      try {
+        const r = await fetch('./api/telegram/status');
+        const d = await r.json();
+        if (!d.success) return;
+        const badge = document.getElementById('tgBadge');
+        const dot = document.getElementById('tgTabDot');
+        if (d.connected) {
+          badge.textContent = '🟢 Đã kết nối: ' + (d.user || 'Telegram');
+          badge.className = 'badge run';
+          if (dot) dot.style.color = '#22c55e';
+        } else if (d.connecting) {
+          badge.textContent = '⏳ Đang kết nối...';
+          badge.className = 'badge qcnt';
+          if (dot) dot.style.color = '#fbbf24';
+        } else if (!d.has_session) {
+          badge.textContent = '🔑 Chưa đăng nhập';
+          badge.className = 'badge idle';
+          if (dot) dot.style.color = '#f87171';
+        } else {
+          badge.textContent = d.enabled ? '🟡 Chờ kết nối' : '⏸ Đã tạm dừng';
+          badge.className = 'badge idle';
+          if (dot) dot.style.color = '#94a3b8';
+        }
+
+        const sel = document.getElementById('tgDestSel');
+        if (sel && Array.isArray(destinations) && sel.options.length !== destinations.length) {
+          sel.innerHTML = destinations.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+          if (d.dest_id) sel.value = d.dest_id;
+        }
+        if (!tgInitDone) {
+          tgInitDone = true;
+          if (sel && d.dest_id) sel.value = d.dest_id;
+          const subEl = document.getElementById('tgSubPath'); if (subEl && d.sub_path !== undefined) subEl.value = d.sub_path;
+          const albEl = document.getElementById('tgManualAlbum'); if (albEl) albEl.value = d.manual_album || '';
+          const enEl = document.getElementById('tgEnabledChk'); if (enEl) enEl.checked = !!d.enabled;
+          const idEl = document.getElementById('tgApiId'); if (idEl && d.api_id) idEl.value = d.api_id;
+          const phEl = document.getElementById('tgPhone'); if (phEl && d.phone) phEl.value = d.phone;
+        }
+        const otpRow = document.getElementById('tgOtpRow');
+        if (otpRow && (d.awaiting_otp || d.awaiting_2fa)) otpRow.style.display = 'flex';
+
+        const stLine = document.getElementById('tgStatsLine');
+        if (stLine) {
+          const mb = (Number(d.downloaded_bytes || 0) / (1024 * 1024)).toFixed(1);
+          stLine.textContent = `Đích: ${d.dest_name}/${d.sub_path || ''} • Đang tải: ${d.active_downloads || 0}/4 • Chờ: ${d.queue_size || 0} • Phiên này: ${d.downloaded_count || 0} bài (${mb} MB)` + (d.last_error ? ` • Lỗi: ${d.last_error}` : '');
+        }
+        const lb = document.getElementById('tgLogBox');
+        if (lb && Array.isArray(d.logs) && d.logs.length) {
+          lb.textContent = d.logs.join('\n');
+          lb.scrollTop = lb.scrollHeight;
+        }
+      } catch (e) {}
+    }
+    async function saveTgSettings() {
+      const body = {
+        dest_id: document.getElementById('tgDestSel')?.value || '',
+        sub_path: document.getElementById('tgSubPath')?.value || '',
+        manual_album: document.getElementById('tgManualAlbum')?.value || '',
+        enabled: !!document.getElementById('tgEnabledChk')?.checked,
+      };
+      const r = await fetch('./api/telegram/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      const d = await r.json();
+      toast(d.success ? '✅ Đã lưu cấu hình Telegram!' : ('⚠️ ' + (d.message || 'Lỗi')));
+      pollTgStatus();
+    }
+    async function sendTgOtp() {
+      const api_id = document.getElementById('tgApiId')?.value.trim();
+      const api_hash = document.getElementById('tgApiHash')?.value.trim();
+      const phone = document.getElementById('tgPhone')?.value.trim();
+      toast('⏳ Đang gửi mã OTP Telegram...');
+      const r = await fetch('./api/telegram/send-otp', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ api_id, api_hash, phone }) });
+      const d = await r.json();
+      toast((d.success ? '✅ ' : '⚠️ ') + (d.message || ''));
+      if (d.success && d.status === 'otp_sent') {
+        document.getElementById('tgOtpRow').style.display = 'flex';
+      }
+      pollTgStatus();
+    }
+    async function verifyTgOtp() {
+      const code = document.getElementById('tgOtpCode')?.value.trim();
+      const password = document.getElementById('tg2faPass')?.value || '';
+      toast('⏳ Đang xác thực đăng nhập Telegram...');
+      const r = await fetch('./api/telegram/verify-otp', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ code, password }) });
+      const d = await r.json();
+      toast((d.success ? '✅ ' : '⚠️ ') + (d.message || ''));
+      if (d.success && d.status === 'authorized') {
+        switchTab('tg');
+      }
+      pollTgStatus();
+    }
+    async function logoutTg() {
+      if (!confirm('Đăng xuất tài khoản Telegram khỏi TBV Drive Sync?')) return;
+      const r = await fetch('./api/telegram/logout', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+      const d = await r.json();
+      toast(d.success ? '✅ Đã đăng xuất Telegram!' : '⚠️ Lỗi đăng xuất');
+      pollTgStatus();
+    }
+
+  
+    function toggleCloudProvFields() {
+      const p = document.getElementById('cloudProvSel')?.value || 'mega';
+      const mf = document.getElementById('megaFields');
+      const of = document.getElementById('oauthCloudFields');
+      if (mf) mf.style.display = (p === 'mega') ? 'grid' : 'none';
+      if (of) of.style.display = (p === 'mega') ? 'none' : 'block';
+    }
+    async function saveCloudRemote() {
+      const provider = document.getElementById('cloudProvSel').value;
+      const body = { provider, name: provider };
+      if (provider === 'mega') {
+        body.user = document.getElementById('megaEmail').value.trim();
+        body.pass = document.getElementById('megaPass').value;
+      } else {
+        body.token = document.getElementById('cloudTokenText').value.trim();
+      }
+      toast('⏳ Đang lưu & kiểm tra kết nối ' + provider.toUpperCase() + '...');
+      const r = await fetch('./api/cloud-remote', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      const d = await r.json();
+      toast((d.success ? '✅ ' : '⚠️ ') + (d.message || ''));
+      if (d.success) {
+        if (typeof loadDestinations === 'function') loadDestinations();
+      }
+    }
+
   </script>
 </body>
 </html>
