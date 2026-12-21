@@ -1,5 +1,5 @@
 name: "TBV Drive Sync"
-version: "2.2.2"
+version: "2.2.3"
 slug: "tbv_drive_sync"
 description: "Tải & đồng bộ nhạc Lossless, phim, dữ liệu 24/7 từ Google Drive, MediaFire, MEGA, OneDrive, Dropbox và Telegram (4 luồng Turbo) về Media HA, Share HA hoặc NAS SMB"
 url: "https://github.com/Tanbovo/tbv-ha-addons"

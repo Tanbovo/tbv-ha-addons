@@ -1,3 +1,9 @@
+## 2.5.0
+- **Chống lỗi 403 YouTube toàn diện (`bgutil-pot` + `deno`)**: Tích hợp sẵn máy chủ PO Token `bgutil-pot` (`127.0.0.1:4416`), `deno` (hỗ trợ đa kiến trúc `amd64` & `aarch64`) và `yt-dlp[default]` cùng `bgutil-ytdlp-pot-provider` ngay trong Add-on; bổ sung chiến lược `mweb,web` + fallback pipe an toàn và bật tăng tốc phần cứng **Intel VAAPI** (`video: true`).
+- **Trình phát Video nội tuyến & Chạy nền ổn định**: Nâng cấp khung phát video nội tuyến full-bleed trên đầu trang (`#heroVideoWrap`) chống chồng tiếng giữa audio và video; giữ nhạc chạy nền ổn định (bỏ tự pause ở `pagehide`), đồng bộ `MediaSession` màn hình khóa và hỗ trợ bộ gõ tiếng Việt IME (`!isComposing`) cho cả 3 ô tìm kiếm.
+- **Ảnh bìa NAS & Tối ưu bộ đệm chuẩn HA**: Tự động hiển thị ảnh bìa thư mục/album/video cho kho NAS cục bộ (`/api/nas/art`); tự động đẩy toàn bộ bộ đệm tạm (`art`, `hls`, `transcode`) sang `/tmp/tbv_media_cache/` khi không có `/mnt/Nas` (không làm phình bản backup `/data` của Home Assistant).
+- **Bảo mật & Ổn định**: Xác thực chặt ID video YouTube (`^[A-Za-z0-9_-]{11}$`) trước khi gọi `yt-dlp`, hỗ trợ `HEAD` + chuẩn hóa HTTP `416 Range Not Satisfiable`, thêm tùy chọn `eq_key` (`X-EQ-Token`) cho cầu nối ALSA EQ từ xa, và bổ sung `run.sh` tắt gọn cả `app.py` lẫn `bgutil-pot` khi dừng Add-on.
+
 ## 2.4.1
 - Nâng cấp nút **Tìm kiếm bằng giọng nói (`🎙️`)**: hiện chữ trực tiếp vào ô tìm kiếm khi đang nói, tự ngắt sau 6.5 giây hoặc bấm lại để dừng & tìm ngay, hiển thị rõ gợi ý nếu iPhone chưa bật Đọc chính tả.
 

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>TBV Drive Sync</title>
   <script>
     (function () {
@@ -17,6 +17,7 @@
         return 'dark';
       }
       document.documentElement.setAttribute('data-theme', resolveTbvTheme());
+      window.addEventListener('storage', function(e){ if (e.key === 'tbv_theme') document.documentElement.setAttribute('data-theme', resolveTbvTheme()); });
     })();
   </script>
   <style>
@@ -28,7 +29,7 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg); color: var(--text); padding: 8px; font-size: 13px;
+      background: var(--bg); color: var(--text); padding: calc(8px + env(safe-area-inset-top,0px)) calc(8px + env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) calc(8px + env(safe-area-inset-left,0px)); font-size: 13px;
     }
     .wrap { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
     .head { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 4px 2px; flex-wrap: wrap; }
@@ -90,7 +91,7 @@
     .guide-box code { background: rgba(0,0,0,0.35); padding: 1px 5px; border-radius: 4px; color: #38bdf8; }
     .toast {
       position: fixed; top: 10px; right: 10px; background: #1e293b; border: 1px solid var(--accent);
-      color: #fff; padding: 8px 12px; border-radius: 9px; font-size: 12px; font-weight: 700; display: none; z-index: 99;
+      color: #fff; padding: 8px 12px; border-radius: 9px; font-size: 12px; font-weight: 700; display: none; z-index: 99; max-width: calc(100vw - 20px); word-break: break-word;
     }
     @media (min-width: 720px) {
       body { padding: 14px; }
@@ -108,8 +109,11 @@
     html[data-theme="light"] .dir-list, html[data-theme="light"] .q-item { background: #f8fafc; }
     html[data-theme="light"] .dir-chip { background: #fff; color: #0b1220; }
     html[data-theme="light"] .guide-box code { background: #e2e8f0; color: #0369a1; }
+    html[data-theme="light"] label { color: #334155; }
+    html[data-theme="light"] .badge.idle { color: #334155; background: rgba(100,116,139,0.16); }
     .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 5px; }
-    .tab-btn { border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 9px; padding: 8px 6px; font-size: 12px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px; transition: all .15s; white-space: nowrap; }
+    .tab-btn { border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 9px; padding: 8px 6px; font-size: 12px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px; transition: all .15s; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    @media (max-width: 420px) { .tab-btn { font-size: 11px; padding: 7px 4px; gap: 3px; } }
     .tab-btn:hover { color: var(--text); background: var(--card2); }
     .tab-btn.active { background: linear-gradient(135deg, #0284c7, #38bdf8); color: #04101a; border-color: #38bdf8; }
     .tab-pane { display: none; flex-direction: column; gap: 10px; }
@@ -120,7 +124,7 @@
 <body>
   <div class="wrap">
     <div class="head">
-      <div class="brand">☁️ TBV Drive Sync <span style="font-size:11px;color:var(--muted);font-weight:600;">v2.2.2 • 24/7</span></div>
+      <div class="brand">☁️ TBV Drive Sync <span style="font-size:11px;color:var(--muted);font-weight:600;">v2.2.3 • 24/7</span></div>
       <div class="head-acts">
         <button class="btn sm primary" onclick="toggleSettingsBox()">⚙️ Cài đặt Drive &amp; NAS</button>
         <button class="btn sm" onclick="loadStorage()">🔄 Dung lượng</button>
@@ -256,11 +260,11 @@
       <div>
         <div class="sec-row" style="margin-bottom:5px;">
           <span class="sec-title">1. Link nguồn (Google Drive / MediaFire / Link trực tiếp / MEGA / OneDrive / Dropbox)</span>
-          <button class="btn sm" onclick="inspectLink()">🔍 Xem bên trong</button>
+          <button class="btn sm" onclick="inspectLink()" title="Xem trước nội dung thư mục Google Drive">🔍 Xem bên trong</button>
         </div>
         <textarea id="srcLink" rows="2" placeholder="Dán link Google Drive, MediaFire, link tải trực tiếp HTTP/HTTPS, hoặc đường dẫn Cloud (VD: mega:Nhac, onedrive:Album, dropbox:Music) — mỗi link 1 dòng"></textarea>
       </div>
-      <div id="inspectOut" style="font-size:11.5px;color:#cbd5e1;display:none;background:#0b1120;padding:8px;border-radius:9px;border:1px solid var(--border);max-height:160px;overflow-y:auto;"></div>
+      <div id="inspectOut" style="font-size:11.5px;color:var(--text);display:none;background:var(--card2);padding:8px;border-radius:9px;border:1px solid var(--border);max-height:160px;overflow-y:auto;"></div>
 
       <div class="form-grid">
         <div>
@@ -458,18 +462,39 @@
           <div><label>Mật khẩu SMB</label><input id="ndPass" type="password" placeholder="Mật khẩu"></div>`;
       }
     }
+    let nasDirSeq = 0, storageSeq = 0, statusInFlight = false, tgInFlight = false;
+    function isUiHidden() {
+      if (document.hidden) return true;
+      try { return !!(window.frameElement && window.frameElement.offsetParent === null); } catch (_) { return false; }
+    }
+    async function apiJson(url, opts) {
+      const r = await fetch(url, opts);
+      if (r.status === 401 || r.status === 403) {
+        toast('🔒 Không đủ quyền hoặc phiên truy cập đã hết hạn!');
+        throw new Error('AUTH_' + r.status);
+      }
+      const ct = (r.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('application/json')) throw new Error('HTTP_' + r.status);
+      return await r.json();
+    }
+    function notifyErr(e, msg) { if (!e || !String(e.message || '').startsWith('AUTH_')) toast('❌ ' + (msg || 'Lỗi kết nối!')); }
     async function loadDestinations() {
       try {
-        const r = await fetch('./api/destinations');
-        const d = await r.json();
+        const d = await apiJson('./api/destinations');
         if (!d.success) return;
         destinations = d.destinations || [];
-        const rb = document.getElementById('connectedRemotesBar'); if (rb && d.remotes) { rb.innerHTML = 'Cloud đã gắn: ' + d.remotes.map(r => `<code style="cursor:pointer;margin-right:4px;" onclick="const ta=document.getElementById('srcLink');ta.value=(ta.value?ta.value+'\n':'')+this.textContent;">${esc(r)}:</code>`).join(''); }
+        const rb = document.getElementById('connectedRemotesBar'); if (rb && d.remotes) { rb.innerHTML = 'Cloud đã gắn: ' + d.remotes.map(r => `<code style="cursor:pointer;margin-right:4px;" onclick="const ta=document.getElementById('srcLink');ta.value=(ta.value?ta.value+'\\n':'')+this.textContent;">${esc(r)}:</code>`).join(''); }
         if (!activeDestId || !destinations.some(x => x.id === activeDestId)) {
           activeDestId = destinations.length ? destinations[0].id : '';
         }
         const sel = document.getElementById('destSel');
         sel.innerHTML = destinations.map(x => `<option value="${esc(x.id)}" ${x.id === activeDestId ? 'selected' : ''}>${x.kind === 'smb' ? '🌐' : '💾'} ${esc(x.name)}</option>`).join('');
+        const tgSel = document.getElementById('tgDestSel');
+        if (tgSel) {
+          const pv = tgSel.value;
+          tgSel.innerHTML = destinations.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+          if (pv && destinations.some(x => x.id === pv)) tgSel.value = pv;
+        }
         const mList = document.getElementById('destManageList');
         mList.innerHTML = destinations.map(x => `
           <div class="q-item">
@@ -477,7 +502,7 @@
               <div class="q-dest">${x.kind === 'smb' ? '🌐' : '💾'} ${esc(x.name)} ${x.builtin ? '<span style="font-size:10px;color:var(--accent);">(Mặc định HA)</span>' : ''}</div>
               <div class="q-sub">${x.kind === 'smb' ? esc('\\\\' + x.host + '\\' + x.share + (x.subfolder ? '\\' + x.subfolder : '')) : esc(x.path)}</div>
             </div>
-            ${x.builtin ? '' : `<button class="q-del" onclick="deleteDestination('${esc(x.id)}')">🗑️ Xóa</button>`}
+            ${x.builtin ? '' : `<button class="q-del" data-id="${esc(x.id)}" onclick="deleteDestination(this.dataset.id)">🗑️ Xóa</button>`}
           </div>`).join('');
       } catch (e) {}
     }
@@ -502,8 +527,7 @@
         payload.pass = document.getElementById('ndPass')?.value || '';
       }
       try {
-        const r = await fetch('./api/destinations/add', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
-        const d = await r.json();
+        const d = await apiJson('./api/destinations/add', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
         msg.textContent = d.message || '';
         if (d.success) {
           activeDestId = d.added_id || activeDestId;
@@ -516,19 +540,21 @@
       } catch (e) { msg.textContent = '❌ Lỗi kết nối!'; }
     }
     async function deleteDestination(id) {
+      try {
       if (!confirm('Xóa kho lưu trữ này?')) return;
-      const r = await fetch('./api/destinations/delete', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ id }) });
-      const d = await r.json();
+      const d = await apiJson('./api/destinations/delete', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ id }) });
       if (d.success) {
         await loadDestinations();
         await loadNasDirs('');
         toast('🗑️ Đã xóa kho lưu trữ');
       }
+      } catch (e) { notifyErr(e, 'Lỗi thao tác (deleteDestination)!'); }
     }
     async function loadStorage() {
+      const seq = ++storageSeq;
       try {
-        const r = await fetch('./api/storage?dest_id=' + encodeURIComponent(activeDestId));
-        const d = await r.json();
+        const d = await apiJson('./api/storage?dest_id=' + encodeURIComponent(activeDestId));
+        if (seq !== storageSeq) return;
         if (d.gdrive && d.gdrive.ok) {
           document.getElementById('gdFree').textContent = 'Trống ' + fmtBytes(d.gdrive.free);
           document.getElementById('gdSub').textContent = `Dùng ${fmtBytes(d.gdrive.used)} / ${fmtBytes(d.gdrive.total)}`;
@@ -555,28 +581,31 @@
       } catch (e) {}
     }
     async function saveRcloneCfg() {
+      try {
       const content = document.getElementById('cfgText').value.trim();
       if (!content) return toast('⚠️ Hãy dán Token JSON hoặc file rclone.conf!');
       toast('⏳ Đang lưu & kiểm tra kết nối Google Drive...');
-      const r = await fetch('./api/rclone-config', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ content }) });
-      const d = await r.json();
+      const d = await apiJson('./api/rclone-config', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ content }) });
       toast((d.success ? '✅ ' : '⚠️ ') + (d.message || ''));
       if (d.success) {
         document.getElementById('cfgText').value = '';
         loadStorage();
       }
+      } catch (e) { notifyErr(e, 'Lỗi thao tác (saveRcloneCfg)!'); }
     }
     async function disconnectDrive() {
+      try {
       if (!confirm('Ngắt kết nối tài khoản Google Drive hiện tại?')) return;
-      const r = await fetch('./api/rclone-disconnect', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
-      const d = await r.json();
+      const d = await apiJson('./api/rclone-disconnect', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
       toast('🗑️ ' + (d.message || 'Đã ngắt'));
       loadStorage();
+      } catch (e) { notifyErr(e, 'Lỗi thao tác (disconnectDrive)!'); }
     }
     async function loadNasDirs(rel) {
+      const seq = ++nasDirSeq;
       try {
-        const r = await fetch(`./api/nas/dirs?dest_id=${encodeURIComponent(activeDestId)}&path=${encodeURIComponent(rel || '')}`);
-        const d = await r.json();
+        const d = await apiJson(`./api/nas/dirs?dest_id=${encodeURIComponent(activeDestId)}&path=${encodeURIComponent(rel || '')}`);
+        if (seq !== nasDirSeq) return;
         if (!d.success) {
           document.getElementById('nasDirList').innerHTML = `<span style="font-size:11px;color:#fb7185;">⚠️ ${esc(d.message)}</span>`;
           return;
@@ -590,7 +619,7 @@
         }
         box.innerHTML = d.dirs.map(nm => {
           const next = nasPath ? (nasPath + '/' + nm) : nm;
-          return `<span class="dir-chip" onclick="loadNasDirs('${esc(next)}')">📁 ${esc(nm)}</span>`;
+          return `<span class="dir-chip" data-path="${esc(next)}" onclick="loadNasDirs(this.dataset.path)">📁 ${esc(nm)}</span>`;
         }).join('');
       } catch (e) {}
     }
@@ -601,19 +630,20 @@
       loadNasDirs(parts.join('/'));
     }
     async function mkdirNas() {
+      try {
       const name = prompt('Nhập tên thư mục mới:');
       if (!name) return;
-      const r = await fetch('./api/nas/mkdir', {
+      const d = await apiJson('./api/nas/mkdir', {
         method: 'POST', headers: {'Content-Type':'application/json'},
         body: JSON.stringify({ dest_id: activeDestId, parent: nasPath, name })
       });
-      const d = await r.json();
       if (d.success) {
         toast('✅ Đã tạo thư mục: ' + name);
         loadNasDirs(d.path);
       } else {
         toast('⚠️ ' + (d.message || 'Lỗi tạo thư mục'));
       }
+      } catch (e) { notifyErr(e, 'Lỗi thao tác (mkdirNas)!'); }
     }
     async function inspectLink() {
       const link = document.getElementById('srcLink').value.trim();
@@ -622,8 +652,7 @@
       out.style.display = 'block';
       out.innerHTML = '⏳ Đang kiểm tra nội dung trên Google Drive...';
       try {
-        const r = await fetch('./api/inspect', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ link }) });
-        const d = await r.json();
+        const d = await apiJson('./api/inspect', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ link }) });
         if (!d.success) { out.innerHTML = '⚠️ ' + esc(d.message); return; }
         const items = d.items || [];
         const fnLine = d.folder_name ? `<div style="color:var(--accent);font-weight:700;margin-bottom:4px;">📁 Tên thư mục gốc: ${esc(d.folder_name)}</div>` : '';
@@ -632,6 +661,8 @@
       } catch (e) { out.innerHTML = '❌ Lỗi kiểm tra!'; }
     }
     async function startJob() {
+      const _btn = document.getElementById('startBtn'); if (_btn && _btn.disabled) return; if (_btn) _btn.disabled = true;
+      try {
       const raw = document.getElementById('srcLink').value.trim();
       if (!raw) return toast('⚠️ Dán ít nhất 1 link Google Drive!');
       const payload = {
@@ -644,33 +675,39 @@
         nas_sub: document.getElementById('nasSubInput').value.trim(),
         keep_root_folder: document.getElementById('keepRootFolder').checked,
       };
-      const r = await fetch('./api/start', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
-      const d = await r.json();
+      const d = await apiJson('./api/start', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
       toast((d.success ? '✅ ' : '⚠️ ') + (d.message || ''));
       if (d.success) {
         document.getElementById('srcLink').value = '';
         pollStatus();
       }
+      } catch (e) { notifyErr(e, 'Lỗi gửi tác vụ tải!'); } finally { if (_btn) _btn.disabled = false; }
     }
     async function removeQueueItem(qid) {
-      await fetch('./api/queue/remove', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ qid }) });
+      try {
+      await apiJson('./api/queue/remove', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ qid }) });
       pollStatus();
+      } catch (e) { notifyErr(e, 'Lỗi thao tác (removeQueueItem)!'); }
     }
     async function clearQueue() {
+      try {
       if (!confirm('Xóa toàn bộ hàng đợi chờ tải?')) return;
-      await fetch('./api/queue/clear', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+      await apiJson('./api/queue/clear', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
       pollStatus();
+      } catch (e) { notifyErr(e, 'Lỗi thao tác (clearQueue)!'); }
     }
     async function stopJob() {
+      try {
       if (!confirm('Dừng tác vụ đang tải hiện tại?')) return;
-      await fetch('./api/stop', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ clear_queue: false }) });
+      await apiJson('./api/stop', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ clear_queue: false }) });
       toast('⏹ Đã gửi lệnh dừng...');
       pollStatus();
+      } catch (e) { notifyErr(e, 'Lỗi thao tác (stopJob)!'); }
     }
     async function pollStatus() {
+      if (statusInFlight) return; statusInFlight = true;
       try {
-        const r = await fetch('./api/status');
-        const d = await r.json();
+        const d = await apiJson('./api/status');
         if (!d.success) return;
         isRunningNow = !!d.running;
         const badge = document.getElementById('jobBadge');
@@ -694,7 +731,7 @@
                 <div class="q-dest">#${idx + 1} → ${esc(x.dest)}</div>
                 <div class="q-sub">ID: ${esc(x.source_id)} • Lọc: ${esc(x.filter)}</div>
               </div>
-              <button class="q-del" onclick="removeQueueItem(${x.qid})">✕</button>
+              <button class="q-del" onclick="removeQueueItem(${Number(x.qid) || 0})">✕</button>
             </div>`).join('');
         } else {
           qc.style.display = 'none';
@@ -705,7 +742,7 @@
           lb.textContent = d.logs.join('\n');
           if (atBottom) lb.scrollTop = lb.scrollHeight;
         }
-      } catch (e) {}
+      } catch (e) {} finally { statusInFlight = false; }
     }
 
     (async () => {
@@ -715,15 +752,16 @@
       try { const savedTab = localStorage.getItem('tbv_ds_tab'); if (savedTab) switchTab(savedTab); } catch (e) {}
       pollStatus();
       pollTgStatus();
-      setInterval(pollStatus, 2500);
-      setInterval(pollTgStatus, 3000);
+      setInterval(() => { if (!isUiHidden()) pollStatus(); }, 2500);
+      setInterval(() => { if (!isUiHidden()) pollTgStatus(); }, 3000);
+      document.addEventListener('visibilitychange', () => { if (!isUiHidden()) { pollStatus(); pollTgStatus(); } });
     })();
 
     let tgInitDone = false;
     async function pollTgStatus() {
+      if (tgInFlight) return; tgInFlight = true;
       try {
-        const r = await fetch('./api/telegram/status');
-        const d = await r.json();
+        const d = await apiJson('./api/telegram/status');
         if (!d.success) return;
         const badge = document.getElementById('tgBadge');
         const dot = document.getElementById('tgTabDot');
@@ -746,7 +784,7 @@
         }
 
         const sel = document.getElementById('tgDestSel');
-        if (sel && Array.isArray(destinations) && sel.options.length !== destinations.length) {
+        if (sel && Array.isArray(destinations) && !sel.options.length && destinations.length) {
           sel.innerHTML = destinations.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
           if (d.dest_id) sel.value = d.dest_id;
         }
@@ -769,54 +807,59 @@
         }
         const lb = document.getElementById('tgLogBox');
         if (lb && Array.isArray(d.logs) && d.logs.length) {
+          const atB = lb.scrollHeight - lb.scrollTop - lb.clientHeight < 40;
           lb.textContent = d.logs.join('\n');
-          lb.scrollTop = lb.scrollHeight;
+          if (atB) lb.scrollTop = lb.scrollHeight;
         }
-      } catch (e) {}
+      } catch (e) {} finally { tgInFlight = false; }
     }
     async function saveTgSettings() {
+      try {
       const body = {
         dest_id: document.getElementById('tgDestSel')?.value || '',
         sub_path: document.getElementById('tgSubPath')?.value || '',
         manual_album: document.getElementById('tgManualAlbum')?.value || '',
         enabled: !!document.getElementById('tgEnabledChk')?.checked,
       };
-      const r = await fetch('./api/telegram/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
-      const d = await r.json();
+      const d = await apiJson('./api/telegram/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
       toast(d.success ? '✅ Đã lưu cấu hình Telegram!' : ('⚠️ ' + (d.message || 'Lỗi')));
       pollTgStatus();
+      } catch (e) { notifyErr(e, 'Lỗi thao tác (saveTgSettings)!'); }
     }
     async function sendTgOtp() {
+      try {
       const api_id = document.getElementById('tgApiId')?.value.trim();
       const api_hash = document.getElementById('tgApiHash')?.value.trim();
       const phone = document.getElementById('tgPhone')?.value.trim();
       toast('⏳ Đang gửi mã OTP Telegram...');
-      const r = await fetch('./api/telegram/send-otp', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ api_id, api_hash, phone }) });
-      const d = await r.json();
+      const d = await apiJson('./api/telegram/send-otp', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ api_id, api_hash, phone }) });
       toast((d.success ? '✅ ' : '⚠️ ') + (d.message || ''));
       if (d.success && d.status === 'otp_sent') {
         document.getElementById('tgOtpRow').style.display = 'flex';
       }
       pollTgStatus();
+      } catch (e) { notifyErr(e, 'Lỗi thao tác (sendTgOtp)!'); }
     }
     async function verifyTgOtp() {
+      try {
       const code = document.getElementById('tgOtpCode')?.value.trim();
       const password = document.getElementById('tg2faPass')?.value || '';
       toast('⏳ Đang xác thực đăng nhập Telegram...');
-      const r = await fetch('./api/telegram/verify-otp', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ code, password }) });
-      const d = await r.json();
+      const d = await apiJson('./api/telegram/verify-otp', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ code, password }) });
       toast((d.success ? '✅ ' : '⚠️ ') + (d.message || ''));
       if (d.success && d.status === 'authorized') {
         switchTab('tg');
       }
       pollTgStatus();
+      } catch (e) { notifyErr(e, 'Lỗi thao tác (verifyTgOtp)!'); }
     }
     async function logoutTg() {
+      try {
       if (!confirm('Đăng xuất tài khoản Telegram khỏi TBV Drive Sync?')) return;
-      const r = await fetch('./api/telegram/logout', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
-      const d = await r.json();
+      const d = await apiJson('./api/telegram/logout', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
       toast(d.success ? '✅ Đã đăng xuất Telegram!' : '⚠️ Lỗi đăng xuất');
       pollTgStatus();
+      } catch (e) { notifyErr(e, 'Lỗi thao tác (logoutTg)!'); }
     }
 
   
@@ -828,6 +871,7 @@
       if (of) of.style.display = (p === 'mega') ? 'none' : 'block';
     }
     async function saveCloudRemote() {
+      try {
       const provider = document.getElementById('cloudProvSel').value;
       const body = { provider, name: provider };
       if (provider === 'mega') {
@@ -837,12 +881,12 @@
         body.token = document.getElementById('cloudTokenText').value.trim();
       }
       toast('⏳ Đang lưu & kiểm tra kết nối ' + provider.toUpperCase() + '...');
-      const r = await fetch('./api/cloud-remote', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
-      const d = await r.json();
+      const d = await apiJson('./api/cloud-remote', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
       toast((d.success ? '✅ ' : '⚠️ ') + (d.message || ''));
       if (d.success) {
         if (typeof loadDestinations === 'function') loadDestinations();
       }
+      } catch (e) { notifyErr(e, 'Lỗi thao tác (saveCloudRemote)!'); }
     }
 
   </script>

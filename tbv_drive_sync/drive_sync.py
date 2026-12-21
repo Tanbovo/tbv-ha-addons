@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""TBV Drive Sync v2.2.1 — Google Drive, Cloud & Telegram Music Sync (HA Add-on & Standalone)"""
+"""TBV Drive Sync v2.2.3 — Google Drive, Cloud & Telegram Music Sync (HA Add-on & Standalone)"""
+import html as _html
+import ipaddress
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 import uuid
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -125,8 +130,7 @@ def load_destinations():
 
 def save_custom_destinations(all_dests):
     custom = [d for d in all_dests if not d.get("builtin")]
-    with open(DESTS_FILE, "w", encoding="utf-8") as f:
-        json.dump(custom, f, ensure_ascii=False, indent=2)
+    _write_text_atomic_600(DESTS_FILE, json.dumps(custom, ensure_ascii=False, indent=2))
 
 
 def get_dest_by_id(dest_id):
@@ -140,7 +144,7 @@ def get_dest_by_id(dest_id):
 def rclone_obscure(plain_pass):
     if not plain_pass:
         return ""
-    out = subprocess.check_output(["rclone", "obscure", str(plain_pass)], timeout=5)
+    out = subprocess.check_output(["rclone", "obscure", "--", str(plain_pass)], timeout=5)
     return out.decode("utf-8", errors="ignore").strip()
 
 
@@ -150,7 +154,11 @@ def smb_rclone_target(dest, rel="", sub=""):
     base_sub = str(dest.get("subfolder") or "").strip().strip("/\\")
     user = str(dest.get("user") or "").strip()
     obs_pass = str(dest.get("pass_obscured") or "").strip()
-    parts = [p for p in [share, base_sub, str(rel or "").strip("/\\"), str(sub or "").strip("/\\")] if p]
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", host) or any(c in user for c in (",", ":", "\r", "\n")):
+        raise ValueError("Host hoặc User SMB chứa ký tự không hợp lệ!")
+    def _clean_smb_segs(val):
+        return [x for x in str(val or "").replace("\\", "/").split("/") if x and x not in (".", "..")]
+    parts = _clean_smb_segs(share) + _clean_smb_segs(base_sub) + _clean_smb_segs(rel) + _clean_smb_segs(sub)
     remote_path = "/".join(parts)
     opts = [f"host={host}"]
     if user:
@@ -195,6 +203,25 @@ def list_rclone_remotes():
         return []
 
 
+def _write_text_atomic_600(path, content):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def upsert_rclone_section(name, body_lines):
     os.makedirs(os.path.dirname(RCLONE_CONF) or ".", exist_ok=True)
     existing = ""
@@ -203,17 +230,57 @@ def upsert_rclone_section(name, body_lines):
     cleaned = re.sub(r"(?ms)^\s*\[" + re.escape(name) + r"\].*?(?=^\s*\[|\Z)", "", existing).strip()
     new_sec = f"[{name}]\n" + "\n".join(body_lines) + "\n"
     final_txt = (cleaned + "\n\n" + new_sec) if cleaned else new_sec
-    with open(RCLONE_CONF, "w", encoding="utf-8") as f:
-        f.write(final_txt)
-    try:
-        os.chmod(RCLONE_CONF, 0o600)
-    except Exception:
-        pass
+    _write_text_atomic_600(RCLONE_CONF, final_txt)
+
+
+def _assert_public_url(u_str):
+    u = urllib.parse.urlparse(u_str)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise ValueError("URL không hợp lệ!")
+    for info in socket.getaddrinfo(u.hostname, None):
+        ip = ipaddress.ip_address(info[4][0])
+        if getattr(ip, "ipv4_mapped", None):
+            ip = ip.ipv4_mapped
+        if (not ip.is_global or ip.is_private or ip.is_loopback or
+                ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified):
+            raise ValueError("Không cho phép tải từ địa chỉ nội bộ!")
+
+
+class _NoPrivateRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urljoin(req.full_url, newurl)
+        _assert_public_url(target)
+        return super().redirect_request(req, fp, code, msg, headers, target)
+
+
+def _resolve_safe_redirects(url, max_hops=5):
+    cur = url
+    class _Stop(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a):
+            return None
+    opener = urllib.request.build_opener(_Stop())
+    for _ in range(max_hops):
+        _assert_public_url(cur)
+        req = urllib.request.Request(cur, method="GET", headers={"User-Agent": "Mozilla/5.0", "Range": "bytes=0-0"})
+        try:
+            with opener.open(req, timeout=10) as r:
+                final_u = r.geturl()
+                _assert_public_url(final_u)
+                return final_u
+        except urllib.error.HTTPError as e:
+            if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
+                cur = urllib.parse.urljoin(cur, e.headers["Location"])
+                continue
+            _assert_public_url(cur)
+            return cur
+    raise ValueError("Quá nhiều lượt chuyển hướng URL!")
 
 
 def resolve_mediafire_url(url):
+    _assert_public_url(url)
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=12) as resp:
+    opener = urllib.request.build_opener(_NoPrivateRedirect())
+    with opener.open(req, timeout=12) as resp:
         page = resp.read(350000).decode("utf-8", errors="ignore")
     m = re.search(r'href="(https?://download\d*\.mediafire\.com/[^"]+)"', page)
     if not m:
@@ -230,7 +297,7 @@ def parse_any_source(raw):
     if "drive.google.com" in s or "docs.google.com" in s:
         k, fid = parse_gdrive_link(s)
         return (f"gdrive_{k}", fid)
-    if re.search(r"https?://(?:www\.)?mediafire\.com/", s, flags=re.I):
+    if re.match(r"^https?://(?:www\.)?mediafire\.com/", s, flags=re.I):
         return ("mediafire", s)
     if re.match(r"^https?://", s, flags=re.I):
         return ("http_url", s)
@@ -303,9 +370,6 @@ def get_storage_info(dest_id=""):
     return {"nas": local_info, "gdrive": gd_info}
 
 
-
-import html as _html
-import urllib.request
 
 FOLDER_NAME_CACHE = {}
 
@@ -452,7 +516,12 @@ def build_job_spec(raw_link, mode, flt, gdrive_dest, dest_id, nas_path, nas_sub,
             "--drive-server-side-across-configs", "--stats=3s", "--stats-one-line", "-v"
         ]
     elif src_type in ("mediafire", "http_url"):
-        dl_url = resolve_mediafire_url(fid) if src_type == "mediafire" else fid
+        if src_type == "mediafire":
+            _assert_public_url(fid)
+            dl_url = resolve_mediafire_url(fid)
+        else:
+            dl_url = fid
+        dl_url = _resolve_safe_redirects(dl_url)
         cmd = [
             "rclone", "--config", RCLONE_CONF, "copyurl", dl_url, dest_arg,
             "--auto-filename", "--stats=3s", "--stats-one-line", "-v"
@@ -562,7 +631,23 @@ def normalize_rclone_input(raw_text):
         parsed = json.loads(txt)
         token_compact = json.dumps(parsed, separators=(",", ":"))
         return f"[gdrive]\ntype = drive\nscope = drive\ntoken = {token_compact}\n"
-    # Case 2: User pasted full rclone.conf — ensure a [gdrive] section exists
+    # Case 2: User pasted full rclone.conf — only allow safe cloud remote types
+    allowed_types = {"drive", "mega", "onedrive", "dropbox"}
+    allowed_keys = {
+        "type", "scope", "token", "client_id", "client_secret",
+        "root_folder_id", "team_drive", "user", "pass", "drive_id", "drive_type"
+    }
+    for raw_ln in txt.splitlines():
+        ln = raw_ln.strip()
+        if not ln or ln.startswith(("#", ";", "[")):
+            continue
+        m_kv = re.match(r"^([a-zA-Z0-9_-]+)\s*[:=]\s*(.*)$", ln)
+        if not m_kv or m_kv.group(1).lower() not in allowed_keys:
+            raise ValueError(f"Khóa cấu hình không được phép trong rclone.conf: {ln.split()[0]}")
+    found_types = [t.strip().lower() for t in re.findall(r"(?mi)^\s*type\s*[:=]\s*([^\r\n#;]+)", txt)]
+    bad_types = [t for t in found_types if t not in allowed_types]
+    if bad_types or not found_types:
+        raise ValueError(f"Chỉ cho phép remote cloud ({', '.join(sorted(allowed_types))}), từ chối: {', '.join(bad_types) or 'thiếu type'}!")
     if "[gdrive]" in txt:
         return txt + "\n"
     m = re.search(r"^\s*\[([^\]]+)\]", txt, flags=re.M)
@@ -574,7 +659,7 @@ def normalize_rclone_input(raw_text):
 
 
 # ==============================================================================
-# TELEGRAM MUSIC SYNC (4-Stream Turbo — Integrated into TBV Drive Sync v2.2.1)
+# TELEGRAM MUSIC SYNC (4-Stream Turbo — Integrated into TBV Drive Sync v2.2.3)
 # ==============================================================================
 try:
     import asyncio
@@ -732,13 +817,32 @@ class TelegramSyncManager:
         return cfg
 
     def _save_cfg(self):
-        os.makedirs(DATA_DIR, exist_ok=True)
-        with open(TG_CFG_FILE, "w", encoding="utf-8") as f:
-            json.dump(self.cfg, f, ensure_ascii=False, indent=2)
-        try:
-            os.chmod(TG_CFG_FILE, 0o600)
-        except Exception:
-            pass
+        _write_text_atomic_600(TG_CFG_FILE, json.dumps(self.cfg, ensure_ascii=False, indent=2))
+
+    @staticmethod
+    def _get_tg_stage_dir():
+        candidates = []
+        nas_env = os.environ.get("TBV_NAS_ROOT", "").strip()
+        if not IS_HA_ADDON and nas_env:
+            candidates.append(Path(nas_env) / ".tbv_drive_sync_tmp" / "tg_stage")
+        candidates.append(Path("/media") / ".tbv_drive_sync_tmp" / "tg_stage")
+        candidates.append(Path("/share") / ".tbv_drive_sync_tmp" / "tg_stage")
+        candidates.append(Path("/tmp/tg_stage"))
+        for cand in candidates:
+            base = cand.parent.parent if cand.parent.name == ".tbv_drive_sync_tmp" else cand.parent
+            if not base.is_dir():
+                continue
+            try:
+                cand.mkdir(parents=True, exist_ok=True)
+                probe = cand / f".wtest_{os.getpid()}"
+                probe.write_text("", encoding="utf-8")
+                probe.unlink()
+                return cand
+            except Exception:
+                continue
+        fallback = Path("/tmp/tg_stage")
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback
 
     def _resolve_dest(self):
         did = self.cfg.get("dest_id") or ""
@@ -960,9 +1064,10 @@ class TelegramSyncManager:
                 dest, sub = self._resolve_dest()
                 is_local = (dest.get("kind") == "local")
                 if is_local:
-                    root_dir = Path(dest["path"]) / sub if sub else Path(dest["path"])
+                    safe_p, _ = safe_local_path(dest["path"], sub)
+                    root_dir = Path(safe_p)
                 else:
-                    root_dir = Path(DATA_DIR) / "tg_stage"
+                    root_dir = self._get_tg_stage_dir()
                 root_dir.mkdir(parents=True, exist_ok=True)
 
                 kind = item["kind"]
@@ -977,10 +1082,17 @@ class TelegramSyncManager:
                         self._log(f"🖼️ Lưu ảnh bìa: {album_name}/Cover.jpg")
                     else:
                         tmp_cov = root_dir / f"cover_{msg.id}.jpg"
-                        await self.client.download_media(msg, file=str(tmp_cov))
-                        smb_tgt = smb_rclone_target(dest, sub, f"{album_name}/Cover.jpg")
-                        await asyncio.to_thread(subprocess.check_call, ["rclone", "moveto", str(tmp_cov), smb_tgt])
-                        self._log(f"🖼️ Đã đẩy ảnh bìa lên NAS SMB: {album_name}/Cover.jpg")
+                        try:
+                            await self.client.download_media(msg, file=str(tmp_cov))
+                            smb_tgt = smb_rclone_target(dest, sub, f"{album_name}/Cover.jpg")
+                            await asyncio.to_thread(subprocess.check_call, ["rclone", "moveto", str(tmp_cov), smb_tgt], timeout=300)
+                            self._log(f"🖼️ Đã đẩy ảnh bìa lên NAS SMB: {album_name}/Cover.jpg")
+                        finally:
+                            if tmp_cov.is_file():
+                                try:
+                                    tmp_cov.unlink()
+                                except Exception:
+                                    pass
                 elif kind == "audio":
                     fname = item["fname"]
                     expected_size = int(getattr(msg.document, "size", 0) or 0)
@@ -1003,20 +1115,25 @@ class TelegramSyncManager:
                         await self.client.download_media(msg, file=str(tmp_file))
                         dt = max(0.1, time.time() - t0)
                         sz = tmp_file.stat().st_size if tmp_file.is_file() else 0
-                        final_album = hint_album or _tg_probe_album_folder(tmp_file) or "Nhac_Le"
+                        final_album = hint_album or (await asyncio.to_thread(_tg_probe_album_folder, tmp_file)) or "Nhac_Le"
                         if is_local:
                             target_dir = root_dir / final_album
                             target_dir.mkdir(parents=True, exist_ok=True)
                             shutil.move(str(tmp_file), str(target_dir / fname))
                         else:
                             smb_tgt = smb_rclone_target(dest, sub, f"{final_album}/{fname}")
-                            await asyncio.to_thread(subprocess.check_call, ["rclone", "moveto", str(tmp_file), smb_tgt])
+                            await asyncio.to_thread(subprocess.check_call, ["rclone", "moveto", str(tmp_file), smb_tgt], timeout=300)
                         self.state["downloaded_count"] += 1
                         self.state["downloaded_bytes"] += sz
                         self.state["last_album"] = final_album
                         spd = (sz / (1024 * 1024)) / dt
                         self._log(f"✅ Xong: {final_album}/{fname} ({sz/(1024*1024):.1f} MB @ {spd:.1f} MB/s)")
                     finally:
+                        if tmp_file.is_file():
+                            try:
+                                tmp_file.unlink()
+                            except Exception:
+                                pass
                         self.state["active_downloads"] = max(0, self.state["active_downloads"] - 1)
 
                     if self.dl_queue.empty() and self.state["active_downloads"] == 0:
@@ -1122,15 +1239,23 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send_json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
 
     def _read_json(self):
+        ctype = (self.headers.get("Content-Type") or "").lower()
+        if not ctype.startswith("application/json"):
+            raise ValueError("Yêu cầu Content-Type: application/json")
         n = int(self.headers.get("Content-Length", "0") or 0)
+        if n < 0 or n > 2 * 1024 * 1024:
+            raise ValueError("Dữ liệu gửi lên quá lớn (tối đa 2MB)!")
         raw = self.rfile.read(n).decode("utf-8", errors="ignore") if n > 0 else "{}"
         return json.loads(raw or "{}")
 
@@ -1262,10 +1387,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/rclone-config":
             try:
                 conf_txt = normalize_rclone_input(body.get("content", ""))
-                os.makedirs(os.path.dirname(RCLONE_CONF), exist_ok=True)
-                with open(RCLONE_CONF, "w", encoding="utf-8") as f:
-                    f.write(conf_txt)
-                os.chmod(RCLONE_CONF, 0o600)
+                _write_text_atomic_600(RCLONE_CONF, conf_txt)
                 # Quick verify with rclone about
                 out = subprocess.check_output(
                     ["rclone", "--config", RCLONE_CONF, "about", "gdrive:", "--json"],
@@ -1291,11 +1413,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/cloud-remote":
             provider = str(body.get("provider") or "").strip().lower()
             rname = re.sub(r"[^a-zA-Z0-9_-]", "", str(body.get("name") or provider).strip().lower())
-            if provider not in ("mega", "onedrive", "dropbox") or not rname or rname == "gdrive":
+            if provider not in ("mega", "onedrive", "dropbox") or not rname or rname == "gdrive" or rname.startswith("-"):
                 return self._send_json({"success": False, "message": "Chọn nhà cung cấp hợp lệ (mega, onedrive, dropbox)."}, 400)
             try:
                 if provider == "mega":
                     user = str(body.get("user") or "").strip()
+                    if any(c in user for c in ("\r", "\n")):
+                        return self._send_json({"success": False, "message": "Email MEGA không hợp lệ!"}, 400)
                     pw = str(body.get("pass") or "")
                     if not user or not pw:
                         return self._send_json({"success": False, "message": "Nhập đủ Email và Mật khẩu MEGA.nz!"}, 400)
@@ -1331,7 +1455,17 @@ class Handler(BaseHTTPRequestHandler):
                 p = str(body.get("path") or "").strip()
                 if not p or not os.path.isdir(p):
                     return self._send_json({"success": False, "message": f"Thư mục không tồn tại trên hệ thống: {p}"}, 400)
-                new_d = {"id": "local_" + uuid.uuid4().hex[:6], "kind": "local", "name": name, "path": os.path.realpath(p), "builtin": False}
+                rp = os.path.realpath(p)
+                cand_roots = ["/media", "/share"]
+                nas_env = os.environ.get("TBV_NAS_ROOT", "").strip()
+                if nas_env:
+                    cand_roots.append(nas_env)
+                elif not IS_HA_ADDON:
+                    cand_roots.append("/mnt/Nas")
+                allowed_roots = [os.path.realpath(r) for r in cand_roots if os.path.isdir(r)]
+                if not any(rp == r or rp.startswith(r + os.sep) for r in allowed_roots):
+                    return self._send_json({"success": False, "message": "Chỉ cho phép thêm thư mục nằm trong /media, /share hoặc kho NAS được cấu hình!"}, 403)
+                new_d = {"id": "local_" + uuid.uuid4().hex[:6], "kind": "local", "name": name, "path": rp, "builtin": False}
             elif kind == "smb":
                 host = str(body.get("host") or "").strip()
                 share = str(body.get("share") or "").strip().strip("/\\")
@@ -1375,8 +1509,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/nas/mkdir":
             dest = get_dest_by_id(body.get("dest_id", ""))
             parent = body.get("parent", "")
-            name = re.sub(r'[\/:*?"<>|]+', "", str(body.get("name", "")).strip())
-            if not dest or not name:
+            name = re.sub(r'[\\/:*?"<>|]+', "", str(body.get("name", "")).strip())
+            if not dest or not name or name in (".", ".."):
                 return self._send_json({"success": False, "message": "Tên thư mục không hợp lệ"}, 400)
             try:
                 if dest.get("kind") == "local":
@@ -1489,6 +1623,14 @@ class Handler(BaseHTTPRequestHandler):
                 if p and JOB["running"]:
                     try:
                         p.terminate()
+                        def _force_kill(proc):
+                            time.sleep(4)
+                            try:
+                                if proc.poll() is None:
+                                    proc.kill()
+                            except Exception:
+                                pass
+                        threading.Thread(target=_force_kill, args=(p,), daemon=True).start()
                         JOB["logs"].append(f"[{time.strftime('%H:%M:%S')}] ⏹ Đã gửi lệnh dừng tác vụ hiện tại...")
                     except Exception:
                         pass
@@ -1498,5 +1640,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"[TBV Drive Sync v2.2.1] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    print(f"[TBV Drive Sync v2.2.3] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
+    class _TBVServer(ThreadingHTTPServer):
+        daemon_threads = True
+    _TBVServer(("0.0.0.0", PORT), Handler).serve_forever()

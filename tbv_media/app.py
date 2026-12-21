@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TBV Media v2.4.1 — Unified Media Center
+"""TBV Media v2.5.0 — Unified Media Center
 Runs identically as:
   - Home Assistant Add-on (auto-detected via SUPERVISOR_TOKEN, port 8099, Ingress)
   - Standalone Server on LXC 102 / Linux (port 8097, Nginx auth_request multi-user isolation)
@@ -19,7 +19,7 @@ import unicodedata
 from datetime import datetime, timezone
 import urllib.parse
 import uuid
-from aiohttp import web, ClientSession, ClientTimeout
+from aiohttp import web, ClientSession, ClientTimeout, TCPConnector
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 SUPERVISOR_TOKEN = os.environ.get("SUPERVISOR_TOKEN", "").strip()
@@ -29,12 +29,21 @@ if IS_HA_ADDON:
     DATA_DIR = "/data"
     PORT = int(os.environ.get("TBV_MEDIA_PORT", "8099"))
     STATIC_INDEX = "/app/static/index.html"
+    if not os.path.isfile(STATIC_INDEX):
+        STATIC_INDEX = "/app/static/tbv-media.html"
 else:
     DATA_DIR = os.environ.get("TBV_MEDIA_DATA", os.path.join(BASE_DIR, "data"))
     PORT = int(os.environ.get("TBV_MEDIA_PORT", "8097"))
-    STATIC_INDEX = os.path.join(BASE_DIR, "static", "index.html")
-    if not os.path.isfile(STATIC_INDEX):
-        STATIC_INDEX = os.path.join(BASE_DIR, "index.html")
+    STATIC_INDEX = os.path.join(BASE_DIR, "static", "tbv-media.html")
+    for _cand in (
+        os.path.join(BASE_DIR, "static", "tbv-media.html"),
+        os.path.join(BASE_DIR, "tbv-media.html"),
+        os.path.join(BASE_DIR, "static", "index.html"),
+        os.path.join(BASE_DIR, "index.html"),
+    ):
+        if os.path.isfile(_cand):
+            STATIC_INDEX = _cand
+            break
 
 OPTIONS_FILE = os.path.join(DATA_DIR, "options.json")
 STATE_FILE = os.path.join(DATA_DIR, "tbv_media_state.json")
@@ -43,6 +52,16 @@ LEGACY_MUSIC_STATE = os.path.join(DATA_DIR, "tbv_music_state.json")
 AUDIO_EXTS = (".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma", ".dsf", ".dff", ".ape", ".wv", ".aiff", ".aif")
 VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi")
 MEDIA_EXTS = AUDIO_EXTS + VIDEO_EXTS
+IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+_CACHE_BASE = "/mnt/Nas/.tbv_media_cache" if os.path.isdir("/mnt/Nas") else "/tmp/tbv_media_cache"
+_ART_CACHE_DIR = os.environ.get("TBV_MEDIA_ART_CACHE_DIR", os.path.join(_CACHE_BASE, "art"))
+_YT_VID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+def _is_valid_yt_vid(vid):
+    return bool(_YT_VID_RE.fullmatch(str(vid or "")))
+_ART_MISS_CACHE = {}  # (key) -> ts
+_ART_LOCKS = {}
 
 FEED_CATEGORIES = {
     "trending": [
@@ -119,6 +138,7 @@ def load_options():
         "mpd_35_port": 6600,
         "mpd_bt_host": "",
         "mpd_bt_port": 6600,
+        "eq_key": "",
         "audio_bitrate": "192k",
         "local_media_dir": "/mnt/Nas" if os.path.isdir("/mnt/Nas") else "",
         "smb_host": "",
@@ -259,6 +279,7 @@ def save_state():
         tmp = STATE_FILE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(STATE, f, ensure_ascii=False, indent=2)
+        os.chmod(tmp, 0o600)
         os.replace(tmp, STATE_FILE)
     except Exception:
         pass
@@ -399,6 +420,13 @@ async def detect_lan_ip():
     return "127.0.0.1"
 
 
+async def _kill_wait(proc):
+    if proc is not None and proc.returncode is None:
+        try: proc.kill()
+        except Exception: pass
+        try: await asyncio.wait_for(proc.wait(), timeout=3)
+        except Exception: pass
+
 async def ytdlp_search(query, limit=16):
     q = query.strip()
     if not q:
@@ -416,7 +444,11 @@ async def ytdlp_search(query, limit=16):
         "yt-dlp", "--flat-playlist", "--dump-single-json", "--no-warnings", "--ignore-errors", target,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
-    stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=30)
+    try:
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=30)
+    except BaseException:
+        await _kill_wait(proc)
+        raise
     raw = json.loads(stdout.decode("utf-8", errors="ignore") or "{}")
     entries = raw.get("entries") if isinstance(raw.get("entries"), list) else ([raw] if raw.get("id") else [])
     results = []
@@ -444,6 +476,8 @@ async def ytdlp_search(query, limit=16):
 
 
 async def resolve_yt_url(vid, mode="audio"):
+    if not _is_valid_yt_vid(vid):
+        raise RuntimeError("Invalid YouTube video ID")
     key = (mode, vid)
     now = time.time()
     cached = STREAM_CACHE.get(key)
@@ -454,7 +488,11 @@ async def resolve_yt_url(vid, mode="audio"):
         "yt-dlp", "-f", fmt, "-g", "--no-warnings", f"https://www.youtube.com/watch?v={vid}",
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
-    stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25)
+    try:
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25)
+    except BaseException:
+        await _kill_wait(proc)
+        raise
     lines = [l.strip() for l in stdout.decode("utf-8", errors="ignore").splitlines() if l.strip().startswith("http")]
     if not lines:
         raise RuntimeError(stderr.decode("utf-8", errors="ignore").strip() or "Không lấy được luồng YouTube")
@@ -502,6 +540,8 @@ def _local_safe_join(base_dir, rel_path):
     base_real = os.path.realpath(base_dir)
     clean = str(rel_path or "").replace("\\", "/").strip("/")
     segs = [s for s in clean.split("/") if s and s not in (".", "..")]
+    if any(s.startswith(".") or s in ("@eaDir", "lost+found", "tbv_media", "tbv_drive_sync") for s in segs):
+        raise RuntimeError("Đường dẫn không được phép!")
     full = os.path.realpath(os.path.join(base_real, *segs)) if segs else base_real
     if full != base_real and not full.startswith(base_real + os.sep):
         raise RuntimeError("Đường dẫn không hợp lệ!")
@@ -524,6 +564,8 @@ def _smb_safe_join(src, rel_path):
     base = _smb_root_path(src)
     clean = str(rel_path or "").replace("\\", "/").strip("/")
     segs = [s for s in clean.split("/") if s and s not in (".", "..")]
+    if any(s.startswith(".") for s in segs):
+        raise RuntimeError("Đường dẫn không được phép!")
     if not segs:
         return base, ""
     return base + "\\" + "\\".join(segs), "/".join(segs)
@@ -542,6 +584,83 @@ def _smb_register(src, reset=False):
         password=(str(src.get("pass") or "") or None),
     )
     return smbclient
+
+
+def _pick_best_image(img_paths):
+    if not img_paths:
+        return None
+    def _rank(p):
+        bn = os.path.basename(p).lower()
+        stem = os.path.splitext(bn)[0]
+        if stem in ("cover", "folder", "front", "album", "poster", "thumb"):
+            return (0, bn)
+        if any(k in stem for k in ("cover", "front", "poster", "folder")):
+            return (1, bn)
+        if stem.endswith(("-6", "-7", "-1", "(1)", "_1", " 1")):
+            return (2, bn)
+        return (3, bn)
+    img_paths.sort(key=_rank)
+    return img_paths[0]
+
+
+def _find_folder_cover_local(dir_path, recurse_one=False):
+    try:
+        imgs = []
+        subdirs = []
+        for entry in os.scandir(dir_path):
+            name = entry.name
+            if name.startswith(".") or name in ("@eaDir", "lost+found"):
+                continue
+            try:
+                if entry.is_file(follow_symlinks=True) and name.lower().endswith(IMAGE_EXTS):
+                    imgs.append(entry.path)
+                elif recurse_one and entry.is_dir(follow_symlinks=True):
+                    subdirs.append(entry.path)
+            except OSError:
+                continue
+        best = _pick_best_image(imgs)
+        if best:
+            return best
+        if recurse_one and subdirs:
+            subdirs.sort(key=lambda p: os.path.basename(p).lower())
+            for sd in subdirs[:8]:
+                sub_cover = _find_folder_cover_local(sd, recurse_one=False)
+                if sub_cover:
+                    return sub_cover
+    except OSError:
+        pass
+    return None
+
+
+def _nas_art_url(src_id, rel_path, kind=""):
+    q = f"./api/nas/art?src={urllib.parse.quote(str(src_id or ''))}&path={urllib.parse.quote(str(rel_path or ''))}"
+    if kind:
+        q += f"&kind={urllib.parse.quote(kind)}"
+    return q
+
+
+def _prune_art_cache(max_files=500):
+    try:
+        if not os.path.isdir(_ART_CACHE_DIR):
+            return
+        files = []
+        for fn in os.listdir(_ART_CACHE_DIR):
+            fp = os.path.join(_ART_CACHE_DIR, fn)
+            if os.path.isfile(fp) and not fn.endswith(".tmp"):
+                try:
+                    files.append((os.path.getmtime(fp), fp))
+                except OSError:
+                    pass
+        if len(files) <= max_files:
+            return
+        files.sort(reverse=True)
+        for _, fp in files[max_files:]:
+            try:
+                os.remove(fp)
+            except OSError:
+                pass
+    except Exception:
+        pass
 
 
 def _nas_list_sync(src, rel_path):
@@ -568,7 +687,12 @@ def _nas_list_sync(src, rel_path):
             except OSError:
                 continue
             if is_dir:
-                folders.append({"name": name, "path": child_rel})
+                has_cov = bool(_find_folder_cover_local(entry.path, recurse_one=True))
+                folders.append({
+                    "name": name,
+                    "path": child_rel,
+                    "thumb": _nas_art_url(src_id, child_rel, "folder") if has_cov else "",
+                })
             elif is_file:
                 low = name.lower()
                 stem = os.path.splitext(name)[0]
@@ -582,7 +706,7 @@ def _nas_list_sync(src, rel_path):
                         "title": stem,
                         "channel": f"{src_label} • {ext}" + (f" • {norm_rel}" if norm_rel else ""),
                         "duration": 0,
-                        "thumb": "",
+                        "thumb": _nas_art_url(src_id, child_rel),
                     })
                 elif low.endswith(VIDEO_EXTS):
                     videos.append({
@@ -593,7 +717,7 @@ def _nas_list_sync(src, rel_path):
                         "title": stem,
                         "channel": f"Phim • {ext}" + (f" • {norm_rel}" if norm_rel else ""),
                         "duration": 0,
-                        "thumb": "",
+                        "thumb": _nas_art_url(src_id, child_rel, "video"),
                     })
     else:
         smbclient = _smb_register(src, reset=False)
@@ -955,9 +1079,12 @@ async def handle_ha_config_post(request):
         return web.json_response({"success": False, "message": "Chỉ Admin mới sửa được cấu hình HA!"}, status=403)
     body = await request.json()
     prev = get_ha_cfg()
+    new_url = str(body.get("url", prev["url"])).strip().rstrip("/")
+    url_changed = (new_url != str(prev.get("url") or "").strip().rstrip("/"))
+    tok_in = str(body["token"]).strip() if ("token" in body and str(body["token"]).strip() != "") else ""
     new_ha = {
-        "url": str(body.get("url", prev["url"])).strip().rstrip("/"),
-        "token": str(body["token"]).strip() if ("token" in body and str(body["token"]).strip() != "") else prev["token"],
+        "url": new_url,
+        "token": tok_in if tok_in else ("" if url_changed else prev["token"]),
         "lan_ip": str(body.get("lan_ip", prev["lan_ip"])).strip(),
         "mpd_35_host": str(body.get("mpd_35_host", prev["mpd_35_host"])).strip(),
         "mpd_35_port": int(body.get("mpd_35_port") or prev["mpd_35_port"] or 6600),
@@ -1067,7 +1194,7 @@ async def handle_play(request):
     if not item or not item.get("id"):
         return web.json_response({"success": False, "message": "Thiếu thông tin bài hát"}, status=400)
     if mode == "queue":
-        bucket["queue"].append(item)
+        bucket["queue"] = (bucket["queue"] + [item])[-200:]
         save_state()
         return web.json_response({"success": True, "message": "Đã thêm vào hàng chờ", "queue_len": len(bucket["queue"])})
     bucket["current"] = item
@@ -1121,7 +1248,8 @@ async def handle_control(request):
                 return web.json_response({"success": True, **res, "current": bucket["current"]})
             return web.json_response({"success": False, "message": "Chưa có bài đang phát"})
         if action == "play_index":
-            idx = int(body.get("index", 0))
+            try: idx = int(body.get("index", 0))
+            except (TypeError, ValueError): idx = -1
             if 0 <= idx < len(bucket["queue"]):
                 chosen = bucket["queue"].pop(idx)
                 bucket["current"] = chosen
@@ -1131,7 +1259,8 @@ async def handle_control(request):
                 res = await play_item_on_target(target, chosen)
                 return web.json_response({"success": True, **res, "current": chosen})
         if action == "remove_queue":
-            idx = int(body.get("index", -1))
+            try: idx = int(body.get("index", -1))
+            except (TypeError, ValueError): idx = -1
             if 0 <= idx < len(bucket["queue"]):
                 bucket["queue"].pop(idx)
                 save_state()
@@ -1149,10 +1278,12 @@ async def handle_control(request):
                     bucket["favorites"] = [f for f in favs if f.get("id") != item["id"]]
                 else:
                     favs.insert(0, item)
+                    del favs[200:]
                 save_state()
             return web.json_response({"success": True, "favorites": bucket["favorites"]})
         if action == "sleep":
-            mins = int(body.get("minutes", 0) or 0)
+            try: mins = max(0, min(720, int(body.get("minutes", 0) or 0)))
+            except (TypeError, ValueError): mins = 0
             bucket["sleep_until"] = (time.time() + mins * 60) if mins > 0 else 0
             save_state()
             return web.json_response({"success": True, "sleep_until": bucket["sleep_until"]})
@@ -1163,17 +1294,45 @@ async def handle_control(request):
         return web.json_response({"success": False, "message": str(e)}, status=500)
 
 
-async def stream_ffmpeg_mp3(request, src_url):
+async def stream_ffmpeg_mp3(request, src_url, headers=None, probe_first=False):
     bitrate = str(OPTIONS.get("audio_bitrate") or "192k")
-    proc = await asyncio.create_subprocess_exec(
-        "ffmpeg", "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
+    cmd = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error",
+        "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
+        *_ffmpeg_header_args(headers),
         "-i", src_url, "-vn", "-c:a", "libmp3lame", "-b:a", bitrate, "-ar", "44100", "-ac", "2",
         "-f", "mp3", "pipe:1",
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+    ]
+    if _client_disconnected(request):
+        return web.Response(status=499)
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
+    first_chunk = b""
+    if probe_first:
+        try:
+            first_chunk = await asyncio.wait_for(proc.stdout.read(16384), timeout=16)
+        except asyncio.CancelledError:
+            try: proc.kill(); await proc.wait()
+            except Exception: pass
+            raise
+        except Exception:
+            first_chunk = b""
+        if not first_chunk:
+            err = (await proc.stderr.read()).decode("utf-8", errors="ignore")[-220:]
+            print(f"[TBV Media] MP3 ffmpeg empty: {err}", flush=True)
+            try:
+                proc.kill()
+                await proc.wait()
+            except Exception:
+                pass
+            return None
+
     resp = web.StreamResponse(status=200, headers={"Content-Type": "audio/mpeg", "Cache-Control": "no-store", **_video_cors_headers()})
-    await resp.prepare(request)
     try:
+        await resp.prepare(request)
+        if first_chunk:
+            await resp.write(first_chunk)
         while True:
             chunk = await proc.stdout.read(16384)
             if not chunk:
@@ -1189,89 +1348,298 @@ async def stream_ffmpeg_mp3(request, src_url):
             pass
     return resp
 
+
+async def _stream_audio_ytdlp_pipe(request, vid, with_clients=True):
+    if _client_disconnected(request):
+        return web.Response(status=499)
+    bitrate = str(OPTIONS.get("audio_bitrate") or "192k")
+    url_yt = f"https://www.youtube.com/watch?v={vid}"
+    yt_cmd = _yt_dlp_base_args(with_clients=with_clients) + [
+        "-f", "bestaudio[ext=m4a]/bestaudio/best", "-o", "-", url_yt
+    ]
+    ff_cmd = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error",
+        "-i", "pipe:0", "-vn", "-c:a", "libmp3lame", "-b:a", bitrate, "-ar", "44100", "-ac", "2",
+        "-f", "mp3", "pipe:1"
+    ]
+    r_fd, w_fd = os.pipe()
+    yt_proc = None
+    ff_proc = None
+    try:
+        yt_proc = await asyncio.create_subprocess_exec(*yt_cmd, stdout=w_fd, stderr=asyncio.subprocess.DEVNULL)
+        os.close(w_fd); w_fd = -1
+        ff_proc = await asyncio.create_subprocess_exec(*ff_cmd, stdin=r_fd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        os.close(r_fd); r_fd = -1
+    except Exception:
+        if w_fd >= 0: os.close(w_fd)
+        if r_fd >= 0: os.close(r_fd)
+        for p in (yt_proc, ff_proc):
+            if p and p.returncode is None:
+                try: p.kill()
+                except Exception: pass
+        return None
+
+    try:
+        first_chunk = await asyncio.wait_for(ff_proc.stdout.read(16384), timeout=20)
+    except asyncio.CancelledError:
+        for p in (ff_proc, yt_proc):
+            if p and p.returncode is None:
+                try: p.kill(); await p.wait()
+                except Exception: pass
+        raise
+    except Exception:
+        first_chunk = b""
+    if not first_chunk:
+        for p in (yt_proc, ff_proc):
+            if p and p.returncode is None:
+                try: p.kill(); await p.wait()
+                except Exception: pass
+        return None
+
+    resp = web.StreamResponse(status=200, headers={"Content-Type": "audio/mpeg", "Cache-Control": "no-store", **_video_cors_headers()})
+    try:
+        await resp.prepare(request)
+        await resp.write(first_chunk)
+        while True:
+            chunk = await ff_proc.stdout.read(16384)
+            if not chunk:
+                break
+            await resp.write(chunk)
+    except (ConnectionError, ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
+        pass
+    finally:
+        for p in (ff_proc, yt_proc):
+            if p and p.returncode is None:
+                try: p.kill(); await p.wait()
+                except Exception: pass
+    return resp
+
+
 async def handle_stream_audio(request):
     vid = request.match_info["vid"].replace(".mp3", "")
+    if not _is_valid_yt_vid(vid):
+        return web.Response(status=400, text="Invalid YouTube video ID")
+    # Try resolved audio candidates (HLS audio / DASH audio / Progressive) with full headers first
     try:
-        src = await resolve_yt_url(vid, mode="audio")
-        return await stream_ffmpeg_mp3(request, src)
+        info = await resolve_yt_video_info(vid)
     except Exception as e:
-        return web.Response(status=502, text=str(e))
+        print(f"[TBV Media] Audio resolve error ({vid}): {e}", flush=True)
+        info = None
 
-async def resolve_yt_video_info(vid, force_refresh=False):
+    if info:
+        audio_cands = []
+        if info.get("dash_a"):
+            audio_cands.append((info["dash_a"], info.get("dash_a_headers")))
+        if info.get("hls_a"):
+            audio_cands.append((info["hls_a"], info.get("hls_a_headers")))
+        if info.get("hls_muxed"):
+            audio_cands.append((info["hls_muxed"], info.get("hls_muxed_headers")))
+        if info.get("prog"):
+            audio_cands.append((info["prog"]["url"], info["prog"].get("headers")))
+        for url_a, hdr_a in audio_cands[:2]:
+            if _client_disconnected(request):
+                return web.Response(status=499)
+            resp = await stream_ffmpeg_mp3(request, url_a, headers=hdr_a, probe_first=True)
+            if resp is not None:
+                return resp
+        STREAM_CACHE.pop(("vid_info", vid), None)
+
+    if _client_disconnected(request):
+        return web.Response(status=499)
+    # Ultimate fallback: yt-dlp pipe -> ffmpeg mp3 (thu client con lai truoc)
+    pipe_order = (False, True) if (info and info.get("used_clients")) else (True, False)
+    for _wc in pipe_order:
+        if _client_disconnected(request):
+            return web.Response(status=499)
+        resp = await _stream_audio_ytdlp_pipe(request, vid, with_clients=_wc)
+        if resp is not None:
+            return resp
+    STREAM_CACHE.pop(("vid_info", vid), None)
+    return web.Response(status=502, text="Audio stream failed")
+
+
+def _client_disconnected(request):
+    tr = getattr(request, "transport", None)
+    return (tr is None) or tr.is_closing()
+
+
+def _has_yt_cookies():
+    cookies_path = os.path.join(DATA_DIR, "cookies.txt")
+    return os.path.isfile(cookies_path) and os.path.getsize(cookies_path) > 0
+
+
+def _yt_dlp_base_args(with_clients=True):
+    args = ["yt-dlp", "--force-ipv4", "--no-playlist", "--no-progress", "--no-warnings"]
+    cookies_path = os.path.join(DATA_DIR, "cookies.txt")
+    has_cookies = _has_yt_cookies()
+    if has_cookies:
+        args += ["--cookies", cookies_path]
+    if with_clients:
+        args += ["--extractor-args", "youtube:player_client=mweb,web"]
+    pot_url = os.environ.get("BGUTIL_POT_URL", "http://127.0.0.1:4416").strip() or "http://127.0.0.1:4416"
+    args += ["--extractor-args", f"youtubepot-bgutilhttp:base_url={pot_url}"]
+    return args
+
+
+def _ffmpeg_header_args(headers_dict):
+    if not isinstance(headers_dict, dict):
+        return []
+    args = []
+    ua = None
+    lines = []
+    for k, v in headers_dict.items():
+        kl = str(k).lower()
+        if kl in ("host", "accept-encoding", "range", "content-length"):
+            continue
+        if kl == "user-agent":
+            ua = str(v)
+        else:
+            lines.append(f"{k}: {v}")
+    if ua:
+        args += ["-user_agent", ua]
+    if lines:
+        args += ["-headers", "\r\n".join(lines) + "\r\n"]
+    return args
+
+
+_RESOLVE_LOCKS = {}
+
+async def resolve_yt_video_info(vid, force_refresh=False, client_order=None):
+    if not _is_valid_yt_vid(vid):
+        raise RuntimeError("Invalid YouTube video ID")
+    if len(_RESOLVE_LOCKS) > 500:
+        for _k in [k for k, v in _RESOLVE_LOCKS.items() if not v.locked()]:
+            _RESOLVE_LOCKS.pop(_k, None)
+    lock = _RESOLVE_LOCKS.setdefault(vid, asyncio.Lock())
+    async with lock:
+        return await _resolve_yt_video_info_impl(vid, force_refresh=force_refresh, client_order=client_order)
+
+async def _resolve_yt_video_info_impl(vid, force_refresh=False, client_order=None):
     key = ("vid_info", vid)
     now = time.time()
     if not force_refresh:
         cached = STREAM_CACHE.get(key)
-        if cached and (now - cached[1] < 1200):
+        if cached and (now - cached[1] < 900):
             return cached[0]
 
-    proc = await asyncio.create_subprocess_exec(
-        "yt-dlp", "-J", "--no-warnings", "--no-playlist", f"https://www.youtube.com/watch?v={vid}",
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-    )
-    stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
-    err_txt = stderr.decode("utf-8", errors="ignore").strip()
-    out_txt = stdout.decode("utf-8", errors="ignore").strip()
+    url_yt = f"https://www.youtube.com/watch?v={vid}"
     raw = None
-    if out_txt:
+    last_err = ""
+    used_clients = False
+    order = client_order if client_order is not None else (True, False)
+    for with_clients in order:
+        cmd = _yt_dlp_base_args(with_clients=with_clients) + ["-J", url_yt]
+        proc = None
         try:
-            raw = json.loads(out_txt)
-        except Exception:
-            raw = None
+            proc = await asyncio.create_subprocess_exec(
+                *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+            )
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=28)
+            err_txt = stderr.decode("utf-8", errors="ignore").strip()
+            out_txt = stdout.decode("utf-8", errors="ignore").strip()
+            if out_txt:
+                cand = json.loads(out_txt)
+                if isinstance(cand, dict) and (cand.get("formats") or cand.get("url")):
+                    warns = [ln.strip()[:180] for ln in err_txt.splitlines() if "WARNING:" in ln and not (with_clients and "GVS PO Token" in ln)][:2]
+                    for w in warns:
+                        print(f"[TBV Media] yt-dlp {w}", flush=True)
+                    raw = cand
+                    used_clients = bool(with_clients)
+                    break
+            err_lines = [ln.strip() for ln in err_txt.splitlines() if "ERROR:" in ln]
+            err_msg = err_lines[-1][:400] if err_lines else (err_txt[-400:] or "empty json")
+            last_err = f"rc={proc.returncode}: {err_msg}"
+        except asyncio.CancelledError:
+            if proc and proc.returncode is None:
+                try: proc.kill(); await proc.wait()
+                except Exception: pass
+            raise
+        except Exception as e:
+            if proc and proc.returncode is None:
+                try: proc.kill(); await proc.wait()
+                except Exception: pass
+            last_err = str(e)
+
     if not isinstance(raw, dict):
-        raise RuntimeError(f"yt-dlp failed (rc={proc.returncode}): {err_txt[-260:] or 'empty json'}")
+        raise RuntimeError(f"yt-dlp failed ({last_err})")
 
     formats = [f for f in (raw.get("formats") or []) if isinstance(f, dict) and str(f.get("url") or "").startswith("http")]
     base_hdrs = raw.get("http_headers") if isinstance(raw.get("http_headers"), dict) else {}
 
-    def clean_h(h):
+    _top = raw if isinstance(raw, dict) else {}
+    base_cookie = str((_top.get("cookies") if isinstance(_top, dict) else "") or "").strip()
+    def clean_h(h, f_obj=None):
         d = {k: v for k, v in (h or base_hdrs).items() if k.lower() not in ("host", "accept-encoding", "range")}
+        ck = str((f_obj or {}).get("cookies") or base_cookie or "").strip()
+        if ck and not any(k.lower() == "cookie" for k in d):
+            d["Cookie"] = ck
         d["Accept-Encoding"] = "identity"
         return d
 
-    # 1) Progressive HTTPS MP4 (both video + audio, NOT m3u8) -> works natively on iPhone, PC, Sony TV
+    # 1) Progressive HTTPS MP4 (MUST have BOTH video and audio)
     prog = []
-    for f in formats:
-        url = f.get("url") or ""
-        proto = str(f.get("protocol") or "").lower()
-        vc = str(f.get("vcodec") or "none").lower()
-        ac = str(f.get("acodec") or "none").lower()
-        if proto in ("https", "http") and ".m3u8" not in url and "manifest.googlevideo.com" not in url:
-            if vc != "none" and ac != "none" and f.get("ext") == "mp4":
-                h = int(f.get("height") or 0)
-                prog.append((1 if vc.startswith("avc1") else 0, 1 if h <= 720 else 0, h, f))
-    prog.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
-
-    # 2) Separate DASH H.264 video + AAC audio (fallback if no progressive MP4)
+    # 2) Separate DASH video-only & audio-only
     v_only = []
     a_only = []
-    hls_avc = []
+    # 3) HLS separated strictly into: muxed (video+audio), video-only, audio-only
+    hls_muxed = []
+    hls_v = []
+    hls_a = []
+
     for f in formats:
         url = f.get("url") or ""
         proto = str(f.get("protocol") or "").lower()
         vc = str(f.get("vcodec") or "none").lower()
         ac = str(f.get("acodec") or "none").lower()
         h = int(f.get("height") or 0)
-        if proto in ("https", "http") and ".m3u8" not in url:
-            if vc.startswith("avc1") and ac == "none" and h <= 720:
-                v_only.append((h, f))
-            elif vc == "none" and (ac.startswith("mp4a") or f.get("ext") == "m4a"):
-                a_only.append((float(f.get("abr") or 0), f))
-        elif "m3u8" in proto or ".m3u8" in url:
-            if vc.startswith("avc1") and h <= 720:
-                hls_avc.append((1 if ac != "none" else 0, h, f))
+        is_hls = ("m3u8" in proto) or (".m3u8" in url) or ("manifest.googlevideo.com" in url)
 
-    v_only.sort(key=lambda x: x[0], reverse=True)
-    a_only.sort(key=lambda x: x[0], reverse=True)
-    hls_avc.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        if not is_hls and proto in ("https", "http"):
+            if vc != "none" and ac != "none" and f.get("ext") == "mp4":
+                prog.append((1 if vc.startswith("avc1") else 0, 1 if h <= 720 else 0, h, f))
+            elif vc != "none" and ac == "none" and h > 0 and h <= 1080:
+                v_only.append((1 if vc.startswith("avc1") else 0, 1 if h <= 720 else 0, h, f))
+            elif vc == "none" and ac != "none":
+                a_only.append((1 if (ac.startswith("mp4a") or f.get("ext") == "m4a") else 0, float(f.get("abr") or 0), f))
+        elif is_hls:
+            if vc != "none" and ac != "none" and h <= 1080:
+                hls_muxed.append((1 if vc.startswith("avc1") else 0, 1 if h <= 720 else 0, h, f))
+            elif vc != "none" and ac == "none" and h > 0 and h <= 1080:
+                hls_v.append((1 if vc.startswith("avc1") else 0, 1 if h <= 720 else 0, h, f))
+            elif vc == "none" and ac != "none":
+                hls_a.append((1 if ac.startswith("mp4a") else 0, float(f.get("abr") or 0), f))
+
+    prog.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+    v_only.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+    a_only.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    hls_muxed.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+    hls_v.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+    hls_a.sort(key=lambda x: (x[0], x[1]), reverse=True)
+
+    best_v = v_only[0][3] if v_only else None
+    best_a = a_only[0][2] if a_only else None
+    best_hls_m = hls_muxed[0][3] if hls_muxed else None
+    best_hls_v = hls_v[0][3] if hls_v else None
+    best_hls_a = hls_a[0][2] if hls_a else None
 
     info = {
-        "prog": {"url": prog[0][3]["url"], "headers": clean_h(prog[0][3].get("http_headers")), "fid": prog[0][3].get("format_id", "")} if prog else None,
-        "dash_v": v_only[0][1]["url"] if v_only else None,
-        "dash_a": a_only[0][1]["url"] if a_only else None,
-        "hls": hls_avc[0][2]["url"] if hls_avc else (raw.get("url") if str(raw.get("url") or "").startswith("http") else None),
+        "prog": {"url": prog[0][3]["url"], "headers": clean_h(prog[0][3].get("http_headers"), prog[0][3]), "fid": prog[0][3].get("format_id", "")} if prog else None,
+        "dash_v": best_v["url"] if best_v else None,
+        "dash_v_headers": clean_h(best_v.get("http_headers"), best_v) if best_v else clean_h(base_hdrs),
+        "dash_v_avc": str((best_v or {}).get("vcodec") or "").lower().startswith("avc1"),
+        "dash_a": best_a["url"] if best_a else None,
+        "dash_a_headers": clean_h(best_a.get("http_headers"), best_a) if best_a else clean_h(base_hdrs),
+        "dash_a_aac": str((best_a or {}).get("acodec") or "").lower().startswith("mp4a"),
+        "hls_muxed": best_hls_m["url"] if best_hls_m else None,
+        "hls_muxed_headers": clean_h(best_hls_m.get("http_headers"), best_hls_m) if best_hls_m else clean_h(base_hdrs),
+        "hls_v": best_hls_v["url"] if best_hls_v else None,
+        "hls_v_headers": clean_h(best_hls_v.get("http_headers"), best_hls_v) if best_hls_v else clean_h(base_hdrs),
+        "hls_v_avc": str((best_hls_v or {}).get("vcodec") or "").lower().startswith("avc1"),
+        "hls_a": best_hls_a["url"] if best_hls_a else None,
+        "hls_a_headers": clean_h(best_hls_a.get("http_headers"), best_hls_a) if best_hls_a else clean_h(base_hdrs),
+        "used_clients": used_clients,
     }
-    print(f"[TBV Media] Video {vid}: prog={info['prog']['fid'] if info['prog'] else 'NONE'}, dash={bool(info['dash_v'] and info['dash_a'])}, hls={bool(info['hls'])}, total_fmts={len(formats)}", flush=True)
+    print(f"[TBV Media] Video {vid} (client={'mweb,web' if used_clients else 'default'}): prog={info['prog']['fid'] if info['prog'] else 'NONE'}, hls_muxed={bool(info['hls_muxed'])}, hls_va={bool(info['hls_v'] and (info['hls_a'] or info['dash_a']))}, dash={bool(info['dash_v'] and info['dash_a'])}, total_fmts={len(formats)}", flush=True)
     STREAM_CACHE[key] = (info, now)
     return info
 
@@ -1286,40 +1654,111 @@ def _video_cors_headers():
 async def handle_stream_video_options(request):
     return web.Response(status=204, headers=_video_cors_headers())
 
-async def _stream_video_ffmpeg(request, info, vid):
-    if info.get("dash_v") and info.get("dash_a"):
-        cmd = [
-            "ffmpeg", "-i", info["dash_v"], "-i", info["dash_a"],
-            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "copy",
-            "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"
-        ]
-    elif info.get("hls"):
-        cmd = [
-            "ffmpeg", "-i", info["hls"],
-            "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
-            "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"
-        ]
-    else:
-        return web.Response(status=502, text="No playable video format")
+def _has_vaapi_gpu():
+    return os.path.exists("/dev/dri/renderD128") and os.access("/dev/dri/renderD128", os.R_OK | os.W_OK)
 
+def _build_av_candidates(info, output_args, skip_prog=False):
+    """Build ordered ffmpeg command candidates guaranteed to contain BOTH video AND audio tracks.
+    Uses Intel VAAPI GPU (/dev/dri/renderD128) first when transcoding is needed, with automatic CPU fallback.
+    """
+    reconnect = ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-probesize", "1000000", "-analyzeduration", "1000000"]
+    has_gpu = _has_vaapi_gpu()
+    candidates = []
+
+    def add_transcode_pair(base_label, input_args, map_args, is_avc, a_codec_args):
+        if is_avc:
+            candidates.append((base_label, [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                *input_args, *map_args, "-c:v", "copy", *a_codec_args, *output_args
+            ]))
+            return
+        if has_gpu:
+            candidates.append((f"{base_label}-vaapi", [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-vaapi_device", "/dev/dri/renderD128",
+                *input_args, *map_args,
+                "-vf", "format=nv12,hwupload", "-c:v", "h264_vaapi", "-qp", "24",
+                *a_codec_args, *output_args
+            ]))
+        candidates.append((f"{base_label}-cpu", [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            *input_args, *map_args,
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p",
+            *a_codec_args, *output_args
+        ]))
+
+    # 1) HLS muxed (video + audio in one m3u8)
+    if info.get("hls_muxed"):
+        candidates.append(("hls-muxed", [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            *reconnect, *_ffmpeg_header_args(info.get("hls_muxed_headers")), "-i", info["hls_muxed"],
+            "-map", "0:v:0", "-map", "0:a:0",
+            "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", *output_args
+        ]))
+
+    # 2) DASH video + DASH audio (prefer over HLS because HLS often returns 403)
+    if info.get("dash_v") and info.get("dash_a"):
+        in_args = [
+            *reconnect, *_ffmpeg_header_args(info.get("dash_v_headers")), "-i", info["dash_v"],
+            *reconnect, *_ffmpeg_header_args(info.get("dash_a_headers")), "-i", info["dash_a"],
+        ]
+        a_codec = ["-c:a", "copy"] if info.get("dash_a_aac") else ["-c:a", "aac", "-b:a", "128k"]
+        add_transcode_pair("dash-va", in_args, ["-map", "0:v:0", "-map", "1:a:0"], bool(info.get("dash_v_avc")), a_codec)
+
+    # 3) HLS video + HLS audio (or DASH audio) -> ALWAYS mux both tracks
+    if info.get("hls_v") and (info.get("hls_a") or info.get("dash_a")):
+        a_url = info.get("hls_a") or info.get("dash_a")
+        a_hdr = info.get("hls_a_headers") if info.get("hls_a") else info.get("dash_a_headers")
+        in_args = [
+            *reconnect, *_ffmpeg_header_args(info.get("hls_v_headers")), "-i", info["hls_v"],
+            *reconnect, *_ffmpeg_header_args(a_hdr), "-i", a_url,
+        ]
+        add_transcode_pair("hls-va", in_args, ["-map", "0:v:0", "-map", "1:a:0"], bool(info.get("hls_v_avc")), ["-c:a", "aac", "-b:a", "128k"])
+
+    # 4) Progressive MP4 (already video + audio)
+    if info.get("prog") and not skip_prog:
+        candidates.append(("prog-mp4", [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            *reconnect, *_ffmpeg_header_args(info["prog"].get("headers")), "-i", info["prog"]["url"],
+            "-map", "0:v:0", "-map", "0:a:0",
+            "-c:v", "copy", "-c:a", "copy", *output_args
+        ]))
+
+    return candidates
+
+async def _stream_video_ytdlp_pipe(request, vid, with_clients=False):
+    if _client_disconnected(request):
+        return web.Response(status=499)
+    url_yt = f"https://www.youtube.com/watch?v={vid}"
+    cmd = _yt_dlp_base_args(with_clients=with_clients) + [
+        "-f", "18/22/best[ext=mp4][vcodec!=none][acodec!=none][height<=720]/best[vcodec!=none][acodec!=none]",
+        "-o", "-", url_yt,
+    ]
     proc = await asyncio.create_subprocess_exec(
-        *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
     )
-    first_chunk = await proc.stdout.read(32768)
+    try:
+        first_chunk = await asyncio.wait_for(proc.stdout.read(32768), timeout=20)
+    except asyncio.CancelledError:
+        try: proc.kill(); await proc.wait()
+        except Exception: pass
+        raise
+    except Exception:
+        first_chunk = b""
     if not first_chunk:
-        err = (await proc.stderr.read()).decode("utf-8", errors="ignore")[-300:]
-        print(f"[TBV Media] ffmpeg empty output ({vid}): {err}", flush=True)
         try:
             proc.kill()
             await proc.wait()
         except Exception:
             pass
-        return web.Response(status=502, text="ffmpeg failed to produce video")
-
+        print(f"[TBV Media] Video ytdlp-pipe failed ({vid}, wc={with_clients})", flush=True)
+        return None
     headers = {"Content-Type": "video/mp4", "Cache-Control": "no-store", **_video_cors_headers()}
     resp = web.StreamResponse(status=200, headers=headers)
-    await resp.prepare(request)
     try:
+        if _client_disconnected(request):
+            return web.Response(status=499)
+        await resp.prepare(request)
         await resp.write(first_chunk)
         while True:
             chunk = await proc.stdout.read(65536)
@@ -1336,17 +1775,102 @@ async def _stream_video_ffmpeg(request, info, vid):
             pass
     return resp
 
+async def _stream_video_ffmpeg(request, info, vid, allow_retry=True, skip_prog=False):
+    mp4_out = ["-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]
+    candidates = _build_av_candidates(info, mp4_out, skip_prog=skip_prog)
+    saw_403 = bool(skip_prog)
+
+    for label, cmd in candidates:
+        if _client_disconnected(request):
+            return web.Response(status=499)
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+        try:
+            first_chunk = await asyncio.wait_for(proc.stdout.read(32768), timeout=18)
+        except asyncio.CancelledError:
+            try: proc.kill(); await proc.wait()
+            except Exception: pass
+            raise
+        except Exception:
+            first_chunk = b""
+        if first_chunk:
+            headers = {"Content-Type": "video/mp4", "Cache-Control": "no-store", **_video_cors_headers()}
+            resp = web.StreamResponse(status=200, headers=headers)
+            try:
+                if _client_disconnected(request):
+                    return web.Response(status=499)
+                await resp.prepare(request)
+                await resp.write(first_chunk)
+                while True:
+                    chunk = await proc.stdout.read(65536)
+                    if not chunk:
+                        break
+                    await resp.write(chunk)
+            except (ConnectionError, ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
+                pass
+            finally:
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except Exception:
+                    pass
+            return resp
+        try:
+            proc.kill()
+            await proc.wait()
+        except Exception:
+            pass
+        try:
+            err = (await asyncio.wait_for(proc.stderr.read(), timeout=2)).decode("utf-8", errors="ignore")[-260:]
+        except Exception:
+            err = "timeout reading stderr"
+        print(f"[TBV Media] MP4 ffmpeg [{label}] failed ({vid}): {err}", flush=True)
+        if "403" in err or "Forbidden" in err:
+            saw_403 = True
+            break
+
+    if allow_retry and saw_403 and not _client_disconnected(request):
+        STREAM_CACHE.pop(("vid_info", vid), None)
+        alt_flag = not bool(info.get("used_clients"))
+        try:
+            alt_info = await resolve_yt_video_info(vid, force_refresh=True, client_order=(alt_flag,))
+            return await _stream_video_ffmpeg(request, alt_info, vid, allow_retry=False)
+        except Exception as e:
+            print(f"[TBV Media] Retry client={alt_flag} failed ({vid}): {e}", flush=True)
+
+    for _wc in (True, False):
+        if _client_disconnected(request):
+            return web.Response(status=499)
+        pipe_resp = await _stream_video_ytdlp_pipe(request, vid, with_clients=_wc)
+        if pipe_resp is not None:
+            return pipe_resp
+    STREAM_CACHE.pop(("vid_info", vid), None)
+    return web.Response(status=502, text="All MP4 stream attempts failed")
+
 async def handle_stream_video(request):
     vid = request.match_info["vid"].replace(".mp4", "")
+    if not _is_valid_yt_vid(vid):
+        return web.Response(status=400, text="Invalid YouTube video ID")
     is_head = (request.method == "HEAD")
+    _ce = STREAM_CACHE.get(("vid_info", vid))
+    was_cached = bool(_ce and (time.time() - _ce[1] < 900))
     try:
         info = await resolve_yt_video_info(vid)
     except Exception as e:
         print(f"[TBV Media] Video resolve error ({vid}): {e}", flush=True)
+        if not is_head:
+            pipe_resp = await _stream_video_ytdlp_pipe(request, vid)
+            if pipe_resp is not None:
+                return pipe_resp
         return web.Response(status=502, text=str(e))
 
-    # Tier 1: Direct progressive HTTPS MP4 with Range 206 (best for iPhone, PC, Sony TV)
-    if info.get("prog"):
+    if _client_disconnected(request):
+        return web.Response(status=499)
+
+    # Tier 1: Direct progressive HTTPS MP4 with Range 206 (already video + audio)
+    prog_failed = bool(info.get("prog_dead"))
+    if info.get("prog") and not prog_failed:
         for attempt in range(2):
             if attempt > 0:
                 try:
@@ -1363,10 +1887,10 @@ async def handle_stream_video(request):
                 req_headers["Range"] = request.headers["Range"]
             timeout = ClientTimeout(total=None, sock_connect=15, sock_read=60)
             try:
-                async with ClientSession(timeout=timeout) as sess:
+                async with ClientSession(timeout=timeout, connector=TCPConnector(family=socket.AF_INET)) as sess:
                     async with sess.get(prog["url"], headers=req_headers) as upstream:
                         ctype = (upstream.headers.get("Content-Type") or "video/mp4").lower()
-                        if upstream.status in (403, 410) and attempt == 0:
+                        if upstream.status in (403, 410) and attempt == 0 and was_cached:
                             STREAM_CACHE.pop(("vid_info", vid), None)
                             continue
                         if upstream.status in (200, 206) and not ctype.startswith(("text/", "application/vnd.apple.mpegurl", "application/x-mpegurl")):
@@ -1388,13 +1912,16 @@ async def handle_stream_video(request):
                                 if h in upstream.headers:
                                     resp_headers[h] = upstream.headers[h]
                             resp = web.StreamResponse(status=upstream.status, headers=resp_headers)
-                            await resp.prepare(request)
                             try:
+                                await resp.prepare(request)
                                 async for chunk in upstream.content.iter_chunked(65536):
                                     await resp.write(chunk)
-                            except (ConnectionResetError, asyncio.CancelledError):
+                            except (ConnectionError, ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
                                 pass
                             return resp
+                        if upstream.status in (403, 410):
+                            prog_failed = True
+                            info["prog_dead"] = True
                         print(f"[TBV Media] Progressive MP4 rejected ({upstream.status}, {ctype}) for {vid}", flush=True)
                         break
             except Exception as e:
@@ -1403,101 +1930,233 @@ async def handle_stream_video(request):
 
     if is_head:
         return web.Response(status=200, headers={"Content-Type": "video/mp4", **_video_cors_headers()})
-    return await _stream_video_ffmpeg(request, info, vid)
+
+    if _client_disconnected(request):
+        return web.Response(status=499)
+    return await _stream_video_ffmpeg(request, info, vid, skip_prog=prog_failed)
 
 
-HLS_ROOT = "/tmp/tbv_hls"
-HLS_JOBS = {}  # safe_vid -> {"proc": Process, "dir": str, "ts": float}
+HLS_ROOT = os.environ.get("TBV_MEDIA_HLS_DIR", os.path.join(_CACHE_BASE, "hls"))
+HLS_JOBS = {}  # safe_vid -> {"proc": Process, "yt_proc": Process|None, "dir": str, "ts": float}
+_HLS_LOCKS = {}
 
-def _cleanup_old_hls(keep_vid=None):
+async def _cleanup_old_hls(keep_vid=None, force=False):
     os.makedirs(HLS_ROOT, exist_ok=True)
-    # Stop other running HLS ffmpeg processes to save CPU/bandwidth
+    now = time.time()
     for k in list(HLS_JOBS.keys()):
-        if k == keep_vid:
+        if k == keep_vid and not force:
             continue
         job = HLS_JOBS.get(k)
-        if job and job.get("proc") and job["proc"].returncode is None:
+        if job and (force or (now - job.get("ts", 0) > 180)):
+            for pk in ("proc", "yt_proc"):
+                await _kill_wait(job.get(pk))
+            HLS_JOBS.pop(k, None)
             try:
-                job["proc"].kill()
+                shutil.rmtree(job["dir"], ignore_errors=True)
             except Exception:
                 pass
-    # Keep at most 3 recent HLS folders in /tmp
     if len(HLS_JOBS) > 3:
         ordered = sorted(HLS_JOBS.items(), key=lambda kv: kv[1].get("ts", 0))
         for k, job in ordered[:-3]:
-            if k == keep_vid:
+            if k == keep_vid and not force:
                 continue
+            for pk in ("proc", "yt_proc"):
+                await _kill_wait(job.get(pk))
             HLS_JOBS.pop(k, None)
             try:
                 shutil.rmtree(job["dir"], ignore_errors=True)
             except Exception:
                 pass
 
-async def ensure_hls_stream(vid):
+async def _run_hls_attempt(cmd, m3u8_path, safe_vid, label, pipe_ytdlp_cmd=None, request=None):
+    async def _stop(p):
+        if p is not None:
+            try:
+                if p.returncode is None:
+                    p.kill()
+                await asyncio.wait_for(p.wait(), timeout=2)
+            except Exception:
+                pass
+
+    yt_proc = None
+    if pipe_ytdlp_cmd:
+        r_fd, w_fd = os.pipe()
+        try:
+            yt_proc = await asyncio.create_subprocess_exec(
+                *pipe_ytdlp_cmd, stdout=w_fd, stderr=asyncio.subprocess.PIPE
+            )
+            os.close(w_fd); w_fd = -1
+            proc = await asyncio.create_subprocess_exec(
+                *cmd, stdin=r_fd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+            )
+            os.close(r_fd); r_fd = -1
+        except Exception:
+            if w_fd >= 0: os.close(w_fd)
+            if r_fd >= 0: os.close(r_fd)
+            await _stop(yt_proc)
+            raise
+    else:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+        )
+
+    disconnected = False
+    try:
+        for _ in range(75):
+            if request is not None and _client_disconnected(request):
+                disconnected = True
+                break
+            if os.path.isfile(m3u8_path):
+                try:
+                    with open(m3u8_path, "r", encoding="utf-8", errors="ignore") as f:
+                        if ".ts" in f.read():
+                            print(f"[TBV Media] HLS ready ({label}) for {safe_vid}", flush=True)
+                            return proc, yt_proc, False
+                except Exception:
+                    pass
+            if proc.returncode is not None:
+                try:
+                    err = (await asyncio.wait_for(proc.stderr.read(), timeout=2)).decode("utf-8", errors="ignore")[-260:]
+                except Exception:
+                    err = ""
+                yt_err = ""
+                if yt_proc is not None:
+                    await _stop(yt_proc)
+                    try:
+                        yt_err = (await asyncio.wait_for(yt_proc.stderr.read(), timeout=2)).decode("utf-8", errors="ignore").strip()[-260:]
+                    except Exception:
+                        yt_err = ""
+                extra = f" | yt-dlp: {yt_err}" if yt_err else ""
+                print(f"[TBV Media] HLS attempt [{label}] failed ({safe_vid}): {err}{extra}", flush=True)
+                combined = err + " " + yt_err
+                return None, None, ("403" in combined or "Forbidden" in combined)
+            await asyncio.sleep(0.2)
+    except asyncio.CancelledError:
+        await _stop(proc)
+        await _stop(yt_proc)
+        raise
+
+    if not disconnected:
+        print(f"[TBV Media] HLS attempt [{label}] timeout ({safe_vid})", flush=True)
+    await _stop(proc)
+    await _stop(yt_proc)
+    return None, None, False
+
+async def ensure_hls_stream(vid, request=None):
     safe_vid = re.sub(r"[^A-Za-z0-9_-]", "", vid)
     if not safe_vid:
         raise RuntimeError("Invalid video id")
-    hls_dir = os.path.join(HLS_ROOT, safe_vid)
-    m3u8_path = os.path.join(hls_dir, "index.m3u8")
+    if len(_HLS_LOCKS) > 200:
+        for _k in [k for k, v in _HLS_LOCKS.items() if not v.locked()]:
+            _HLS_LOCKS.pop(_k, None)
+    lock = _HLS_LOCKS.setdefault(safe_vid, asyncio.Lock())
+    async with lock:
+        hls_dir = os.path.join(HLS_ROOT, safe_vid)
+        m3u8_path = os.path.join(hls_dir, "index.m3u8")
 
-    existing = HLS_JOBS.get(safe_vid)
-    if existing and os.path.isfile(m3u8_path):
-        existing["ts"] = time.time()
-        return hls_dir, m3u8_path
+        existing = HLS_JOBS.get(safe_vid)
+        if existing and os.path.isfile(m3u8_path):
+            existing["ts"] = time.time()
+            return hls_dir, m3u8_path
 
-    info = await resolve_yt_video_info(vid)
-    _cleanup_old_hls(keep_vid=safe_vid)
-    shutil.rmtree(hls_dir, ignore_errors=True)
-    os.makedirs(hls_dir, exist_ok=True)
+        if request is not None and _client_disconnected(request):
+            raise asyncio.CancelledError()
+        info = await resolve_yt_video_info(vid)
+        if request is not None and _client_disconnected(request):
+            raise asyncio.CancelledError()
 
-    seg_pat = os.path.join(hls_dir, "seg_%04d.ts")
-    if info.get("dash_v") and info.get("dash_a"):
-        cmd = [
-            "ffmpeg", "-y", "-i", info["dash_v"], "-i", info["dash_a"],
-            "-map", "0:v:0", "-map", "1:a:0",
-            "-c:v", "copy", "-c:a", "copy",
+        await _cleanup_old_hls(keep_vid=safe_vid)
+        shutil.rmtree(hls_dir, ignore_errors=True)
+        os.makedirs(hls_dir, exist_ok=True)
+
+        seg_pat = os.path.join(hls_dir, "seg_%04d.ts")
+        hls_out = [
             "-f", "hls", "-hls_time", "3", "-hls_list_size", "0",
             "-hls_playlist_type", "event", "-hls_flags", "temp_file",
             "-hls_segment_filename", seg_pat, m3u8_path
         ]
-    elif info.get("hls"):
-        cmd = [
-            "ffmpeg", "-y", "-i", info["hls"],
-            "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
-            "-f", "hls", "-hls_time", "3", "-hls_list_size", "0",
-            "-hls_playlist_type", "event", "-hls_flags", "temp_file",
-            "-hls_segment_filename", seg_pat, m3u8_path
-        ]
-    else:
-        raise RuntimeError("No HLS-compatible format available")
 
-    proc = await asyncio.create_subprocess_exec(
-        *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
-    )
-    HLS_JOBS[safe_vid] = {"proc": proc, "dir": hls_dir, "ts": time.time()}
+        def _clear_dir():
+            for fn in os.listdir(hls_dir):
+                try: os.remove(os.path.join(hls_dir, fn))
+                except Exception: pass
 
-    # Wait up to 15s for the first segment to appear in index.m3u8
-    for _ in range(75):
-        if os.path.isfile(m3u8_path):
+        async def _try_info(cur_info):
+            skip_p = bool(cur_info.get("prog_dead"))
+            got_403 = skip_p
+            for lbl, cmd in _build_av_candidates(cur_info, hls_out, skip_prog=skip_p):
+                if request is not None and _client_disconnected(request):
+                    raise asyncio.CancelledError()
+                _clear_dir()
+                proc, yt_proc, s403 = await _run_hls_attempt(cmd, m3u8_path, safe_vid, lbl, request=request)
+                if proc is not None:
+                    return proc, yt_proc, False
+                if s403:
+                    got_403 = True
+            return None, None, got_403
+
+        proc, yt_proc, saw_403 = await _try_info(info)
+        if proc is not None:
+            HLS_JOBS[safe_vid] = {"proc": proc, "yt_proc": yt_proc, "dir": hls_dir, "ts": time.time()}
+            return hls_dir, m3u8_path
+
+        alt_flag = not bool(info.get("used_clients"))
+        if saw_403 or not (info.get("dash_v") or info.get("hls_v") or info.get("hls_muxed")):
+            if request is not None and _client_disconnected(request):
+                raise asyncio.CancelledError()
+            STREAM_CACHE.pop(("vid_info", vid), None)
             try:
-                with open(m3u8_path, "r", encoding="utf-8", errors="ignore") as f:
-                    if ".ts" in f.read():
-                        print(f"[TBV Media] HLS ready for {safe_vid}", flush=True)
-                        return hls_dir, m3u8_path
-            except Exception:
-                pass
-        if proc.returncode is not None:
-            err = (await proc.stderr.read()).decode("utf-8", errors="ignore")[-300:]
-            print(f"[TBV Media] HLS ffmpeg exited ({safe_vid}): {err}", flush=True)
-            raise RuntimeError("HLS transcode failed")
-        await asyncio.sleep(0.2)
+                alt_info = await resolve_yt_video_info(vid, force_refresh=True, client_order=(alt_flag,))
+                proc, yt_proc, _ = await _try_info(alt_info)
+                if proc is not None:
+                    HLS_JOBS[safe_vid] = {"proc": proc, "yt_proc": yt_proc, "dir": hls_dir, "ts": time.time()}
+                    return hls_dir, m3u8_path
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                print(f"[TBV Media] HLS retry client={alt_flag} failed ({vid}): {e}", flush=True)
 
-    raise RuntimeError("HLS startup timeout")
+        # Ultimate fallback: yt-dlp pipe -> ffmpeg HLS (thu client con lai truoc)
+        url_yt = f"https://www.youtube.com/watch?v={vid}"
+        for _wc in (alt_flag, bool(info.get("used_clients"))):
+            ctag = "mweb" if _wc else "def"
+            yt_pipe_cmd = _yt_dlp_base_args(with_clients=_wc) + [
+                "--no-progress",
+                "-f", "18/22/best[ext=mp4][vcodec!=none][acodec!=none][height<=720]/best[vcodec!=none][acodec!=none]",
+                "-o", "-", url_yt
+            ]
+            pipe_attempts = []
+            if _has_vaapi_gpu():
+                pipe_attempts.append((f"ytdlp-pipe-{ctag}-vaapi", [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-vaapi_device", "/dev/dri/renderD128",
+                    "-i", "pipe:0", "-vf", "format=nv12,hwupload", "-c:v", "h264_vaapi", "-qp", "24",
+                    "-c:a", "aac", "-b:a", "128k", *hls_out
+                ]))
+            pipe_attempts.append((f"ytdlp-pipe-{ctag}-cpu", [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-i", "pipe:0", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "128k", *hls_out
+            ]))
+            for label, cmd in pipe_attempts:
+                if request is not None and _client_disconnected(request):
+                    raise asyncio.CancelledError()
+                _clear_dir()
+                proc, yt_proc, _ = await _run_hls_attempt(cmd, m3u8_path, safe_vid, label, pipe_ytdlp_cmd=yt_pipe_cmd, request=request)
+                if proc is not None:
+                    HLS_JOBS[safe_vid] = {"proc": proc, "yt_proc": yt_proc, "dir": hls_dir, "ts": time.time()}
+                    return hls_dir, m3u8_path
+
+        STREAM_CACHE.pop(("vid_info", vid), None)
+        raise RuntimeError("All HLS attempts failed")
+
 
 async def handle_stream_hls_m3u8(request):
     vid = request.match_info["vid"]
+    if not _is_valid_yt_vid(vid):
+        return web.Response(status=400, text="Invalid YouTube video ID")
     try:
-        _, m3u8_path = await ensure_hls_stream(vid)
+        _, m3u8_path = await ensure_hls_stream(vid, request=request)
         with open(m3u8_path, "r", encoding="utf-8", errors="ignore") as f:
             body = f.read()
         return web.Response(
@@ -1508,14 +2167,16 @@ async def handle_stream_hls_m3u8(request):
                 **_video_cors_headers(),
             },
         )
+    except asyncio.CancelledError:
+        return web.Response(status=499)
     except Exception as e:
         print(f"[TBV Media] HLS m3u8 error ({vid}): {e}", flush=True)
         return web.Response(status=502, text=str(e))
 
 async def handle_stream_hls_seg(request):
-    safe_vid = re.sub(r"[^A-Za-z0-9_-]", "", request.match_info["vid"])
+    safe_vid = request.match_info["vid"]
     seg = request.match_info["seg"]
-    if not safe_vid or not re.fullmatch(r"seg_\d{4}\.ts", seg):
+    if not _is_valid_yt_vid(safe_vid) or not re.fullmatch(r"seg_\d{4}\.ts", seg):
         return web.Response(status=400, text="Invalid segment")
     seg_path = os.path.join(HLS_ROOT, safe_vid, seg)
     if not os.path.isfile(seg_path):
@@ -1567,6 +2228,11 @@ async def handle_nas_sources_post(request):
         path = str(body.get("path") or "").strip()
         if not path:
             return web.json_response({"success": False, "message": "Chưa nhập đường dẫn thư mục cục bộ!"}, status=400)
+        rp = os.path.realpath(path)
+        allowed_roots = [os.path.realpath(r) for r in ("/mnt/Nas", "/media") if os.path.isdir(r)]
+        if not any(rp == r or rp.startswith(r + os.sep) for r in allowed_roots):
+            return web.json_response({"success": False, "message": "Chỉ cho phép thư mục trong /mnt/Nas hoặc /media!"}, status=403)
+        path = rp
         new_src = {
             "id": src_id,
             "name": name or f"Thư mục ({path})",
@@ -1579,7 +2245,8 @@ async def handle_nas_sources_post(request):
         sub = str(body.get("subfolder") or "").strip().strip("/\\")
         user = str(body.get("user") or "").strip()
         pw = str(body.get("pass") or "")
-        if not pw and existing and existing.get("kind") == "smb":
+        host_changed = existing and (existing.get("host") != host or existing.get("user") != user)
+        if not pw and existing and existing.get("kind") == "smb" and not host_changed:
             pw = existing.get("pass", "")
         if not host or not share:
             return web.json_response({"success": False, "message": "Chưa nhập IP NAS hoặc tên Share!"}, status=400)
@@ -1844,7 +2511,14 @@ def _nas_search_sync(src, query, limit=120):
                 scanned += 1
                 child_rel = f"{rel_dir}/{d}" if rel_dir else d
                 if match_name(d) or match_name(child_rel):
-                    folders.append({"name": d, "path": child_rel, "sub": rel_dir or src_label})
+                    d_full = os.path.join(root, d)
+                    has_cov = bool(_find_folder_cover_local(d_full, recurse_one=True))
+                    folders.append({
+                        "name": d,
+                        "path": child_rel,
+                        "sub": rel_dir or src_label,
+                        "thumb": _nas_art_url(src_id, child_rel, "folder") if has_cov else "",
+                    })
                 if len(folders) + len(tracks) + len(videos) >= limit or scanned >= max_scan:
                     break
             for fn in sorted(files):
@@ -1862,13 +2536,13 @@ def _nas_search_sync(src, query, limit=120):
                         tracks.append({
                             "type": "nas", "src": src_id, "media": "audio", "id": child_rel,
                             "title": stem, "channel": f"{src_label} • {ext}" + (f" • {rel_dir}" if rel_dir else ""),
-                            "duration": 0, "thumb": "",
+                            "duration": 0, "thumb": _nas_art_url(src_id, child_rel),
                         })
                     else:
                         videos.append({
                             "type": "nas", "src": src_id, "media": "video", "id": child_rel,
                             "title": stem, "channel": f"Phim • {ext}" + (f" • {rel_dir}" if rel_dir else ""),
-                            "duration": 0, "thumb": "",
+                            "duration": 0, "thumb": _nas_art_url(src_id, child_rel, "video"),
                         })
                 if len(folders) + len(tracks) + len(videos) >= limit or scanned >= max_scan:
                     break
@@ -1949,6 +2623,8 @@ async def handle_nas_probe(request):
     if not src_obj:
         return web.json_response({"success": False}, status=404)
     ext = os.path.splitext(rel)[1]
+    if ext.lower() not in (set(MEDIA_EXTS) | set(IMAGE_EXTS)):
+        return web.json_response({"success": False}, status=404)
     if src_obj.get("kind") == "local":
         try:
             full_path, _ = _local_safe_join(src_obj["path"], rel)
@@ -1958,6 +2634,136 @@ async def handle_nas_probe(request):
         except Exception:
             pass
     return web.json_response({"success": True, "info": {"summary": ext.upper().lstrip("."), "duration": 0, "codec": ext.upper().lstrip(".")}})
+
+async def _build_art_cache(cache_file, cmd):
+    tmp_file = cache_file + ".tmp.jpg"
+    proc = None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, tmp_file,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL
+        )
+        await asyncio.wait_for(proc.wait(), timeout=8)
+        if proc.returncode == 0 and os.path.isfile(tmp_file) and os.path.getsize(tmp_file) > 200:
+            os.replace(tmp_file, cache_file)
+            _prune_art_cache(max_files=500)
+            return True
+    except Exception:
+        pass
+    finally:
+        await _kill_wait(proc)
+    try:
+        if os.path.exists(tmp_file):
+            os.remove(tmp_file)
+    except OSError:
+        pass
+    return False
+
+
+async def handle_nas_art(request):
+    src_id = request.query.get("src", "").strip()
+    rel = request.query.get("path", "").strip()
+    kind = request.query.get("kind", "").strip().lower()
+    if not rel:
+        return web.Response(status=404)
+    src_obj = get_nas_source(src_id)
+    if not src_obj or src_obj.get("kind") != "local":
+        return web.Response(status=404)
+    try:
+        full_path, _ = _local_safe_join(src_obj["path"], rel)
+    except Exception:
+        return web.Response(status=400)
+    if not os.path.exists(full_path):
+        return web.Response(status=404)
+
+    os.makedirs(_ART_CACHE_DIR, exist_ok=True)
+    try:
+        st = os.stat(full_path)
+        sig = f"{kind}|{full_path}|{int(st.st_mtime)}|{st.st_size}"
+    except OSError:
+        return web.Response(status=404)
+
+    now = time.time()
+    miss_ts = _ART_MISS_CACHE.get(sig)
+    if miss_ts and (now - miss_ts < 600):
+        return web.Response(status=404)
+
+    h = hashlib.md5(sig.encode("utf-8")).hexdigest()
+    cache_file = os.path.join(_ART_CACHE_DIR, f"{h}.jpg")
+    art_headers = {"Cache-Control": "public, max-age=86400", "Content-Type": "image/jpeg"}
+
+    if os.path.isfile(cache_file) and os.path.getsize(cache_file) > 200:
+        return web.FileResponse(cache_file, headers=art_headers)
+
+    lock = _ART_LOCKS.setdefault(h, asyncio.Lock())
+    async with lock:
+        if os.path.isfile(cache_file) and os.path.getsize(cache_file) > 200:
+            return web.FileResponse(cache_file, headers=art_headers)
+
+        # Case 1: Folder cover
+        if kind == "folder" or os.path.isdir(full_path):
+            cover = await asyncio.to_thread(_find_folder_cover_local, full_path, True)
+            if not cover:
+                _ART_MISS_CACHE[sig] = now
+                return web.Response(status=404)
+            ok = await _build_art_cache(
+                cache_file,
+                ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", cover,
+                 "-vf", "scale='min(480,iw)':-2", "-frames:v", "1", "-q:v", "4"]
+            )
+            if ok:
+                return web.FileResponse(cache_file, headers=art_headers)
+            ctype = mimetypes.guess_type(cover)[0] or "image/jpeg"
+            return web.FileResponse(cover, headers={"Cache-Control": "public, max-age=86400", "Content-Type": ctype})
+
+        if os.path.splitext(full_path)[1].lower() not in (set(MEDIA_EXTS) | set(IMAGE_EXTS)):
+            return web.Response(status=404)
+        # Case 2: Video thumbnail (same-name poster -> folder cover -> frame at 5s)
+        if kind == "video" or full_path.lower().endswith(VIDEO_EXTS):
+            stem_base = os.path.splitext(full_path)[0]
+            poster = next((stem_base + e for e in IMAGE_EXTS if os.path.isfile(stem_base + e)), None)
+            if poster:
+                ok = await _build_art_cache(
+                    cache_file,
+                    ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", poster,
+                     "-vf", "scale='min(480,iw)':-2", "-frames:v", "1", "-q:v", "4"]
+                )
+                if ok:
+                    return web.FileResponse(cache_file, headers=art_headers)
+            ok = await _build_art_cache(
+                cache_file,
+                ["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", "5", "-i", full_path,
+                 "-vf", "scale='min(480,iw)':-2", "-frames:v", "1", "-q:v", "5"]
+            )
+            if ok:
+                return web.FileResponse(cache_file, headers=art_headers)
+            _ART_MISS_CACHE[sig] = now
+            return web.Response(status=404)
+
+        # Case 3: Audio embedded cover art -> fallback to folder cover image
+        ok = await _build_art_cache(
+            cache_file,
+            ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", full_path,
+             "-an", "-vcodec", "mjpeg", "-vf", "scale='min(480,iw)':-2", "-frames:v", "1", "-q:v", "4"]
+        )
+        if ok:
+            return web.FileResponse(cache_file, headers=art_headers)
+
+        folder_cover = await asyncio.to_thread(_find_folder_cover_local, os.path.dirname(full_path), False)
+        if folder_cover:
+            ok2 = await _build_art_cache(
+                cache_file,
+                ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", folder_cover,
+                 "-vf", "scale='min(480,iw)':-2", "-frames:v", "1", "-q:v", "4"]
+            )
+            if ok2:
+                return web.FileResponse(cache_file, headers=art_headers)
+            ctype = mimetypes.guess_type(folder_cover)[0] or "image/jpeg"
+            return web.FileResponse(folder_cover, headers={"Cache-Control": "public, max-age=86400", "Content-Type": ctype})
+
+        _ART_MISS_CACHE[sig] = now
+        return web.Response(status=404)
+
 
 async def handle_nas_list(request):
     src_id = request.query.get("src", "").strip()
@@ -1993,7 +2799,7 @@ async def handle_nas_play_folder(request):
         if not tracks:
             return web.json_response({"success": False, "message": "Thư mục này chưa có file nhạc nào!"}, status=400)
         bucket["current"] = tracks[0]
-        bucket["queue"] = list(tracks[1:])
+        bucket["queue"] = list(tracks[1:201])
         save_state()
         if not is_admin or target == "browser":
             return web.json_response({"success": True, "browser": True, "count": len(tracks), "current": tracks[0]})
@@ -2020,17 +2826,24 @@ async def _stream_local_range(request, full_path, default_mime):
     }
     if rng.startswith("bytes="):
         m = re.match(r"bytes=(\d*)-(\d*)", rng)
-        if m:
+        if m and (m.group(1) or m.group(2)):
             if m.group(1):
                 start = int(m.group(1))
-            if m.group(2):
-                end = min(int(m.group(2)), size - 1)
-            if start >= size:
+                end = min(int(m.group(2)), size - 1) if m.group(2) else (size - 1)
+            else:
+                suffix = int(m.group(2))
+                if suffix <= 0:
+                    return web.Response(status=416, headers={"Content-Range": f"bytes */{size}"})
+                start = max(0, size - suffix)
+                end = size - 1
+            if size <= 0 or start < 0 or start >= size or start > end:
                 return web.Response(status=416, headers={"Content-Range": f"bytes */{size}"})
             status = 206
             headers["Content-Range"] = f"bytes {start}-{end}/{size}"
     length = end - start + 1
     headers["Content-Length"] = str(length)
+    if request.method == "HEAD":
+        return web.Response(status=status, headers=headers)
     resp = web.StreamResponse(status=status, headers=headers)
     await resp.prepare(request)
     try:
@@ -2038,7 +2851,7 @@ async def _stream_local_range(request, full_path, default_mime):
             f.seek(start)
             rem = length
             while rem > 0:
-                chunk = f.read(min(65536, rem))
+                chunk = await asyncio.to_thread(f.read, min(65536, rem))
                 if not chunk:
                     break
                 await resp.write(chunk)
@@ -2048,7 +2861,7 @@ async def _stream_local_range(request, full_path, default_mime):
     return resp
 
 
-_TRANSCODE_CACHE_DIR = "/tmp/tbv_media_cache"
+_TRANSCODE_CACHE_DIR = os.environ.get("TBV_MEDIA_CACHE_DIR", os.path.join(_CACHE_BASE, "transcode"))
 _TRANSCODE_LOCKS = {}
 _CODEC_CACHE = {}
 
@@ -2158,7 +2971,15 @@ async def _get_or_transcode_cached(full_path, out_fmt="wav"):
         proc = await asyncio.create_subprocess_exec(
             *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL
         )
-        rc = await proc.wait()
+        try:
+            rc = await asyncio.wait_for(proc.wait(), timeout=120)
+        except BaseException:
+            await _kill_wait(proc)
+            try:
+                if os.path.exists(tmp_path): os.remove(tmp_path)
+            except OSError:
+                pass
+            raise
         if rc != 0 or not os.path.isfile(tmp_path) or os.path.getsize(tmp_path) < 1024:
             try:
                 if os.path.exists(tmp_path):
@@ -2360,17 +3181,24 @@ async def handle_update_ytdlp(request):
         return web.json_response({"success": False, "message": "Chỉ Admin mới được cập nhật yt-dlp!"}, status=403)
     try:
         proc = await asyncio.create_subprocess_exec(
-            "pip", "install", "--no-cache-dir", "--break-system-packages", "-U", "yt-dlp",
+            "pip", "install", "--no-cache-dir", "--break-system-packages", "-U", "yt-dlp[default]",
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
         )
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
+        except BaseException:
+            await _kill_wait(proc)
+            raise
         if proc.returncode != 0:
-            # Fallback without --break-system-packages for older pip
             proc = await asyncio.create_subprocess_exec(
-                "pip", "install", "--no-cache-dir", "-U", "yt-dlp",
+                "pip", "install", "--no-cache-dir", "-U", "yt-dlp[default]",
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
+            except BaseException:
+                await _kill_wait(proc)
+                raise
         ok = (proc.returncode == 0)
         return web.json_response({"success": ok, "message": "Đã cập nhật yt-dlp mới nhất!" if ok else stderr.decode(errors="ignore")[-300:]})
     except Exception as e:
@@ -2385,6 +3213,7 @@ async def on_cleanup(app):
     t = app.get("bg_task")
     if t:
         t.cancel()
+    await _cleanup_old_hls(keep_vid=None, force=True)
 
 
 app = web.Application()
@@ -2501,14 +3330,27 @@ def _remote_eq_base_url():
     return f"http://{host}:6601"
 
 
+def _remote_eq_headers():
+    k = os.environ.get("TBV_EQ_KEY", "").strip() or str(OPTIONS.get("eq_key") or "").strip()
+    if not k:
+        kp = os.environ.get("TBV_EQ_KEY_FILE", "/etc/tbv-alsa-eq.key")
+        try:
+            if os.path.isfile(kp):
+                with open(kp, "r", encoding="utf-8") as f:
+                    k = f.read().strip()
+        except Exception:
+            pass
+    return {"X-EQ-Token": k} if k else {}
+
+
 async def _check_remote_eq():
     base_url = _remote_eq_base_url()
     if not base_url:
         return False
     try:
-        timeout = ClientTimeout(total=1.5)
+        timeout = ClientTimeout(total=3.0)
         async with ClientSession(timeout=timeout) as sess:
-            async with sess.get(f"{base_url}/status") as r:
+            async with sess.get(f"{base_url}/status", headers=_remote_eq_headers()) as r:
                 if r.status == 200:
                     d = await r.json()
                     return bool(d.get("alsa_available"))
@@ -2522,9 +3364,9 @@ async def _apply_remote_eq(eq_cfg):
     if not base_url:
         return False
     try:
-        timeout = ClientTimeout(total=2.5)
+        timeout = ClientTimeout(total=5.0)
         async with ClientSession(timeout=timeout) as sess:
-            async with sess.post(f"{base_url}/eq", json=eq_cfg) as r:
+            async with sess.post(f"{base_url}/eq", json=eq_cfg, headers=_remote_eq_headers()) as r:
                 if r.status == 200:
                     d = await r.json()
                     return bool(d.get("ok"))
@@ -2599,7 +3441,7 @@ async def handle_eq_post(request):
 async def _apply_mpd_crossfade(sec: int):
     sec = max(0, min(12, int(sec or 0)))
     try:
-        cfg = get_mpd_cfg()
+        cfg = get_ha_cfg()
         for hk, pk in (("mpd_35_host", "mpd_35_port"), ("mpd_bt_host", "mpd_bt_port")):
             h = cfg.get(hk)
             if h:
@@ -2617,11 +3459,14 @@ async def handle_crossfade_get(request):
 
 
 async def handle_crossfade_post(request):
+    is_admin, _ = get_req_auth(request)
+    if not is_admin:
+        return web.json_response({"success": False, "message": "Chỉ Admin mới được chỉnh crossfade"}, status=403)
     try:
         body = await request.json()
+        sec = max(0, min(12, int(float(body.get("seconds") or 0))))
     except Exception:
         return web.json_response({"success": False, "message": "Dữ liệu không hợp lệ"}, status=400)
-    sec = max(0, min(12, int(body.get("seconds") or 0)))
     STATE["crossfade"] = sec
     save_state()
     await _apply_mpd_crossfade(sec)
@@ -2705,7 +3550,7 @@ async def _fetch_lrclib(title, artist="", duration=0, custom_q=""):
     q_clean = _clean_lyrics_query(custom_q or title)
     if not q_clean:
         return None
-    headers = {"User-Agent": "TBV-Media/2.3.0 (https://github.com/Tanbovo/tbv-ha-addons)"}
+    headers = {"User-Agent": "TBV-Media/2.5.0 (https://github.com/Tanbovo/tbv-ha-addons)"}
     timeout = ClientTimeout(total=8)
     async with ClientSession(timeout=timeout, headers=headers) as sess:
         # Try exact /api/get when artist & title available and no custom override
@@ -2831,6 +3676,7 @@ app.router.add_delete("/api/nas/sources/{sid}", handle_nas_sources_delete)
 app.router.add_get("/api/nas/list", handle_nas_list)
 app.router.add_get("/api/nas/search", handle_nas_search)
 app.router.add_get("/api/nas/probe", handle_nas_probe)
+app.router.add_get("/api/nas/art", handle_nas_art)
 app.router.add_post("/api/nas/play-folder", handle_nas_play_folder)
 app.router.add_get("/stream/nas.mp3", handle_stream_nas)
 app.router.add_get("/stream/nas.wav", handle_stream_nas)
@@ -2867,7 +3713,7 @@ async def handle_cast_token(request):
         return web.json_response({"success": False, "message": "Missing id"}, status=400)
 
     if item_type == "radio":
-        internal_path = f"/stream/radio/{urllib.parse.quote(item_id)}.mp3"
+        internal_path = f"/stream/radio/{urllib.parse.quote(item_id, safe='')}.mp3"
         filename = "radio.mp3"
         content_type = "audio/mpeg"
     elif item_type == "nas":
@@ -2888,20 +3734,25 @@ async def handle_cast_token(request):
             internal_path = f"/stream/nas{ext}?src={urllib.parse.quote(src)}&path={urllib.parse.quote(item_id)}&client=browser"
             filename = f"audio{ext}"
     else:
+        if not _is_valid_yt_vid(item_id):
+            return web.json_response({"success": False, "message": "Invalid YouTube video ID"}, status=400)
         if mode == "video":
-            internal_path = f"/stream/video/{urllib.parse.quote(item_id)}.mp4"
+            internal_path = f"/stream/video/{urllib.parse.quote(item_id, safe='')}.mp4"
             filename = "video.mp4"
             content_type = "video/mp4"
         else:
-            internal_path = f"/stream/audio/{urllib.parse.quote(item_id)}.mp3"
+            internal_path = f"/stream/audio/{urllib.parse.quote(item_id, safe='')}.mp3"
             filename = "audio.mp3"
             content_type = "audio/mpeg"
 
     _prune_cast_tokens()
     tok = _cast_secrets.token_urlsafe(24)
+    is_admin, user_key = get_req_auth(request)
     _CAST_TOKENS[tok] = {
         "internal_path": internal_path,
         "content_type": content_type,
+        "role": "admin" if is_admin else "user",
+        "user": user_key,
         "exp": time.time() + _CAST_TOKEN_TTL,
     }
     return web.json_response({
@@ -2925,14 +3776,17 @@ async def handle_cast_stream(request):
         return web.Response(status=403, text="Cast token expired or invalid")
 
     target_url = f"http://127.0.0.1:{PORT}{entry['internal_path']}"
-    fwd_headers = {}
+    fwd_headers = {
+        "X-TBV-Role": entry.get("role", "user"),
+        "X-TBV-User": entry.get("user", "guest"),
+    }
     if "Range" in request.headers:
         fwd_headers["Range"] = request.headers["Range"]
 
-    timeout = aiohttp.ClientTimeout(total=None, connect=15, sock_read=60)
+    timeout = ClientTimeout(total=None, connect=15, sock_read=60)
     try:
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.get(target_url, headers=fwd_headers) as upstream:
+        async with ClientSession(timeout=timeout) as session:
+            async with session.request(request.method, target_url, headers=fwd_headers) as upstream:
                 resp_headers = {
                     "Content-Type": upstream.headers.get("Content-Type", entry["content_type"]),
                     "Accept-Ranges": upstream.headers.get("Accept-Ranges", "bytes"),
@@ -2942,6 +3796,8 @@ async def handle_cast_stream(request):
                 for h in ("Content-Length", "Content-Range"):
                     if h in upstream.headers:
                         resp_headers[h] = upstream.headers[h]
+                if request.method == "HEAD":
+                    return web.Response(status=upstream.status, headers=resp_headers)
                 resp = web.StreamResponse(status=upstream.status, headers=resp_headers)
                 await resp.prepare(request)
                 async for chunk in upstream.content.iter_chunked(65536):
@@ -2953,12 +3809,13 @@ async def handle_cast_stream(request):
     except (ConnectionResetError, asyncio.CancelledError):
         return web.Response(status=499)
     except Exception as e:
-        return web.Response(status=502, text=f"Cast stream error: {e}")
+        print(f"[TBV Media] Cast stream error: {e}", flush=True)
+        return web.Response(status=502, text="Cast stream error")
 
 app.router.add_post("/api/cast-token", handle_cast_token)
 app.router.add_get("/cast-stream/{tok}/{fname}", handle_cast_stream)
 app.router.add_route("OPTIONS", "/cast-stream/{tok}/{fname}", handle_cast_stream_options)
 
 if __name__ == "__main__":
-    print(f"[TBV Media v2.4.1] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
+    print(f"[TBV Media v2.5.0] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
     web.run_app(app, host="0.0.0.0", port=PORT)

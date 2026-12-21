@@ -1,5 +1,10 @@
 # Changelog — TBV Drive Sync
 
+## 2.2.3
+- **Bảo mật:** Bổ sung chống SSRF cho link HTTP/MediaFire (chặn IP nội bộ qua redirect), whitelist định dạng `rclone.conf`, chặn tiêm cờ CLI ở `rclone obscure` & tên remote, siết kiểm tra đường dẫn thư mục cục bộ (`/media`, `/share`) và ghi cấu hình atomic quyền `0600`.
+- **Ổn định tiến trình:** Đưa thư mục đệm `tg_stage` (khi đích là SMB) ra `/media/.tbv_drive_sync_tmp/tg_stage` → `/share/.tbv_drive_sync_tmp/tg_stage` → `/tmp/tg_stage` (tránh phình `/data` backup HA), tự dọn file tạm khi lỗi, đẩy `ffprobe` sang thread riêng, đặt timeout `rclone moveto` và `daemon_threads = True`.
+- **Giao diện Mobile & Light Mode:** Bổ sung `viewport-fit=cover` + safe-area, tối ưu thanh 3 Tab cho màn hình nhỏ, sửa độ tương phản Light Mode, tạm dừng polling khi ẩn tab/iframe và chống bấm đúp khi gửi tác vụ.
+
 ## 2.2.2
 - Bổ sung hướng dẫn chi tiết từng bước lấy `API ID` & `API Hash` từ `my.telegram.org` ngay trong Tab Cài đặt và tài liệu `DOCS.md`.
 

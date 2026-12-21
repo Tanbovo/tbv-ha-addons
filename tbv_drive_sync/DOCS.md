@@ -1,4 +1,4 @@
-# TBV Drive Sync (`v2.2.2`)
+# TBV Drive Sync (`v2.2.3`)
 
 Công cụ tải & đồng bộ nhạc Lossless, phim, dữ liệu từ **Google Drive, MediaFire, Link trực tiếp, MEGA, OneDrive, Dropbox** và **Telegram (4 luồng Turbo)** chạy ngầm 24/7 trên Home Assistant.
 
