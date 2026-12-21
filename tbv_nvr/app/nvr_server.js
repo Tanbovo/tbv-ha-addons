@@ -1,5 +1,6 @@
+process.on('unhandledRejection', (err) => console.error('[NVR UnhandledRejection]', err));
 /**
- * TBV NVR Engine v1.0 — Hệ thống Camera NVR độc lập cho TBV Smart
+ * TBV NVR AI v3.0.2 — Hệ thống Camera NVR độc lập (Home Assistant Add-on & Standalone)
  * Chạy riêng tại 127.0.0.1:3033 (PM2: tbv-nvr), khóa bảo mật sau Admin Token của server.js
  * Hỗ trợ: go2rtc Live (HLS/MP4) + ffmpeg 24/7 (-c:v copy) + Ổ cứng tự xóa đè + Google Drive OAuth Device Flow + Telegram
  */
@@ -55,6 +56,11 @@ function isShmLargeEnough(minMb = 256) {
 }
 const HLS_LIVE_DIR = isShmLargeEnough(256) ? '/dev/shm/tbv_nvr_hls' : path.join(NVR_DATA_DIR, 'hls_live');
 const DEFAULT_LOCAL_REC_DIR = process.env.NVR_REC_DIR || '/media/tbv_nvr';
+const ALLOWED_STORAGE_PREFIXES = ['/media/', '/share/', '/mnt/'];
+function isAllowedLocalStoragePath(p) {
+    const resolved = path.resolve(String(p || '').trim());
+    return ALLOWED_STORAGE_PREFIXES.some(pre => resolved === pre.slice(0, -1) || resolved.startsWith(pre));
+}
 
 for (const d of [NVR_DATA_DIR, STAGE_DISK_DIR, UPLOAD_QUEUE_DIR, PLAY_CACHE_DIR, HLS_LIVE_DIR]) {
     if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
@@ -108,7 +114,7 @@ function sanitizeSlug(name, fallback = 'cam') {
 function sanitizeFolderName(name, fallback = 'Camera') {
     const clean = String(name || '')
         .normalize('NFC')
-        .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
+        .replace(/[<>:"/\\|?*;!`$&\x00-\x1f]/g, ' ')
         .replace(/\s+/g, ' ')
         .trim()
         .replace(/^\.+|\.+$/g, '')
@@ -354,7 +360,8 @@ function pushLocalRecentLog(entry) {
     if (localRecentLog.length > 40) localRecentLog.length = 40;
 }
 
-function refreshLocalStatsCache(force = false) {
+let localStatsScanning = false;
+async function refreshLocalStatsCache(force = false) {
     const base = nvrConfig.storage.localPath;
     if (!base || !fs.existsSync(base)) {
         if (force) {
@@ -364,9 +371,11 @@ function refreshLocalStatsCache(force = false) {
         }
         return;
     }
-    if (!force && (Date.now() - localStats.lastScanTs) < 60000) return;
+    if (localStatsScanning) return;
+    if (!force && localStats.lastScanTs > 0 && (Date.now() - localStats.lastScanTs) < 15 * 60 * 1000) return;
+    localStatsScanning = true;
     try {
-        const all = scanLocalRecordingsAll();
+        const all = await scanLocalRecordingsAllAsync();
         localStats.savedCount = all.length;
         localStats.savedBytes = all.reduce((a, b) => a + (Number(b.size) || 0), 0);
         localStats.lastScanTs = Date.now();
@@ -386,7 +395,10 @@ function refreshLocalStatsCache(force = false) {
                 });
             }
         }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+        localStatsScanning = false;
+    }
 }
 
 let auditLogs = [];
@@ -455,93 +467,100 @@ function readIntelSysfsFreq() {
     return { act, maxF };
 }
 
-function sampleGpu() {
-    if (!fs.existsSync(VAAPI_DEVICE)) {
-        cachedGpuPct = 0;
-        cachedGpuFreqMhz = 0;
-        return;
-    }
-    const now = Date.now();
-    const curEngines = new Map();
-    const seenClients = new Set();
-    let sawFdinfoEngine = false;
-
+let _gpuSampling = false;
+async function sampleGpu() {
+    if (_gpuSampling) return;
+    _gpuSampling = true;
     try {
-        const pids = fs.readdirSync('/proc');
-        for (const pid of pids) {
-            if (!/^\d+$/.test(pid)) continue;
-            let comm = '';
-            try { comm = fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim(); } catch (_) { continue; }
-            if (!/^(ffmpeg|go2rtc|python|python3|vainfo)$/i.test(comm)) continue;
+        if (!fs.existsSync(VAAPI_DEVICE)) {
+            cachedGpuPct = 0;
+            cachedGpuFreqMhz = 0;
+            return;
+        }
+        const now = Date.now();
+        const curEngines = new Map();
+        const seenClients = new Set();
+        let sawFdinfoEngine = false;
 
-            let fds = [];
-            try { fds = fs.readdirSync(`/proc/${pid}/fd`); } catch (_) { continue; }
-            for (const fd of fds) {
-                let target = '';
-                try { target = fs.readlinkSync(`/proc/${pid}/fd/${fd}`); } catch (_) { continue; }
-                if (!target.startsWith('/dev/dri/')) continue;
+        try {
+            const pids = await fs.promises.readdir('/proc');
+            for (const pid of pids) {
+                if (!/^\d+$/.test(pid)) continue;
+                let comm = '';
+                try { comm = (await fs.promises.readFile(`/proc/${pid}/comm`, 'utf8')).trim(); } catch (_) { continue; }
+                if (!/^(ffmpeg|go2rtc|python|python3|vainfo)$/i.test(comm)) continue;
 
-                let info = '';
-                try { info = fs.readFileSync(`/proc/${pid}/fdinfo/${fd}`, 'utf8'); } catch (_) { continue; }
-                const cidMatch = info.match(/^drm-client-id:\s*(\S+)/m);
-                const clientKey = cidMatch ? `${pid}:${cidMatch[1]}` : `${pid}:fd${fd}`;
-                if (seenClients.has(clientKey)) continue;
-                seenClients.add(clientKey);
+                let fds = [];
+                try { fds = await fs.promises.readdir(`/proc/${pid}/fd`); } catch (_) { continue; }
+                for (const fd of fds) {
+                    let target = '';
+                    try { target = await fs.promises.readlink(`/proc/${pid}/fd/${fd}`); } catch (_) { continue; }
+                    if (!target.startsWith('/dev/dri/')) continue;
 
-                const engRe = /^drm-engine-([a-zA-Z0-9_-]+):\s*(\d+)\s*ns/gm;
-                let m;
-                while ((m = engRe.exec(info)) !== null) {
-                    sawFdinfoEngine = true;
-                    const eng = m[1];
-                    const ns = Number(m[2]);
-                    if (Number.isFinite(ns)) {
-                        curEngines.set(`${clientKey}|${eng}`, ns);
+                    let info = '';
+                    try { info = await fs.promises.readFile(`/proc/${pid}/fdinfo/${fd}`, 'utf8'); } catch (_) { continue; }
+                    const cidMatch = info.match(/^drm-client-id:\s*(\S+)/m);
+                    const clientKey = cidMatch ? `${pid}:${cidMatch[1]}` : `${pid}:fd${fd}`;
+                    if (seenClients.has(clientKey)) continue;
+                    seenClients.add(clientKey);
+
+                    const engRe = /^drm-engine-([a-zA-Z0-9_-]+):\s*(\d+)\s*ns/gm;
+                    let m;
+                    while ((m = engRe.exec(info)) !== null) {
+                        sawFdinfoEngine = true;
+                        const eng = m[1];
+                        const ns = Number(m[2]);
+                        if (Number.isFinite(ns)) {
+                            curEngines.set(`${clientKey}|${eng}`, ns);
+                        }
                     }
                 }
             }
-        }
-    } catch (_) {}
+        } catch (_) {}
 
-    const freq = readIntelSysfsFreq();
-    if (freq.act !== null) cachedGpuFreqMhz = freq.act;
+        const freq = readIntelSysfsFreq();
+        if (freq.act !== null) cachedGpuFreqMhz = freq.act;
 
-    if (prevGpuEngines && prevGpuSampleTs > 0 && now > prevGpuSampleTs) {
-        const dtNs = (now - prevGpuSampleTs) * 1e6;
-        const deltaByEng = {};
-        let hasDelta = false;
-        for (const [k, ns] of curEngines.entries()) {
-            const prevNs = prevGpuEngines.get(k);
-            if (prevNs !== undefined && ns >= prevNs) {
-                const eng = k.split('|')[1] || 'video';
-                deltaByEng[eng] = (deltaByEng[eng] || 0) + (ns - prevNs);
-                hasDelta = true;
+        if (prevGpuEngines && prevGpuSampleTs > 0 && now > prevGpuSampleTs) {
+            const dtNs = (now - prevGpuSampleTs) * 1e6;
+            const deltaByEng = {};
+            let hasDelta = false;
+            for (const [k, ns] of curEngines.entries()) {
+                const prevNs = prevGpuEngines.get(k);
+                if (prevNs !== undefined && ns >= prevNs) {
+                    const eng = k.split('|')[1] || 'video';
+                    deltaByEng[eng] = (deltaByEng[eng] || 0) + (ns - prevNs);
+                    hasDelta = true;
+                }
             }
-        }
-        if (hasDelta) {
-            let maxPct = 0;
-            for (const d of Object.values(deltaByEng)) {
-                const pct = (d / dtNs) * 100;
-                if (pct > maxPct) maxPct = pct;
-            }
-            cachedGpuPct = Math.max(0, Math.min(100, Math.round(maxPct)));
-        } else if (curEngines.size === 0 && !sawFdinfoEngine) {
-            if (freq.act !== null && freq.maxF && freq.maxF > 0) {
-                cachedGpuPct = freq.act <= 0 ? 0 : Math.max(0, Math.min(100, Math.round((freq.act / freq.maxF) * 100)));
+            if (hasDelta) {
+                let maxPct = 0;
+                for (const d of Object.values(deltaByEng)) {
+                    const pct = (d / dtNs) * 100;
+                    if (pct > maxPct) maxPct = pct;
+                }
+                cachedGpuPct = Math.max(0, Math.min(100, Math.round(maxPct)));
+            } else if (curEngines.size === 0 && !sawFdinfoEngine) {
+                if (freq.act !== null && freq.maxF && freq.maxF > 0) {
+                    cachedGpuPct = freq.act <= 0 ? 0 : Math.max(0, Math.min(100, Math.round((freq.act / freq.maxF) * 100)));
+                } else {
+                    cachedGpuPct = 0;
+                }
             } else {
                 cachedGpuPct = 0;
             }
-        } else {
-            cachedGpuPct = 0;
+        } else if (freq.act !== null && freq.maxF && freq.maxF > 0) {
+            cachedGpuPct = freq.act <= 0 ? 0 : Math.max(0, Math.min(100, Math.round((freq.act / freq.maxF) * 100)));
         }
-    } else if (freq.act !== null && freq.maxF && freq.maxF > 0) {
-        cachedGpuPct = freq.act <= 0 ? 0 : Math.max(0, Math.min(100, Math.round((freq.act / freq.maxF) * 100)));
-    }
 
-    prevGpuEngines = curEngines;
-    prevGpuSampleTs = now;
+        prevGpuEngines = curEngines;
+        prevGpuSampleTs = now;
+    } finally {
+        _gpuSampling = false;
+    }
 }
-sampleGpu();
-setInterval(sampleGpu, 2000);
+sampleGpu().catch(() => {});
+setInterval(() => { sampleGpu().catch(() => {}); }, 8000);
 
 function getDiskStatSync(targetPath) {
     try {
@@ -967,7 +986,7 @@ function isExternalMountAvailable() {
     }
 }
 
-function runExtDiskProbeCmd(targetPath) {
+function runExtDiskProbeCmd(targetPath, doWriteTest = true) {
     return new Promise((resolve) => {
         const script = [
             'P="$1"',
@@ -979,7 +998,7 @@ function runExtDiskProbeCmd(targetPath) {
             'esac',
             'RO=$(awk -v p="$P" \'BEGIN{best="";opts=""} {mp=$2; if (p==mp || index(p, (mp=="/"?"/":mp"/"))==1) { if (length(mp)>length(best)) { best=mp; opts=$4 } }} END{ if (opts ~ /(^|,)ro(,|$)/) print "RO" }\' /proc/mounts 2>/dev/null)',
             '[ "$RO" != "RO" ] || { echo "READ_ONLY"; exit 13; }',
-            'dd if=/dev/zero of="$P/.tbv_health_probe" bs=16 count=1 conv=fdatasync 2>/dev/null || { echo "WRITE_FAIL"; exit 14; }',
+            ...(doWriteTest ? ['dd if=/dev/zero of="$P/.tbv_health_probe" bs=16 count=1 conv=fdatasync 2>/dev/null || { echo "WRITE_FAIL"; exit 14; }'] : ['[ -w "$P" ] || { echo "WRITE_FAIL"; exit 14; }']),
             'echo "OK"'
         ].join('\n');
         execFile('/bin/sh', ['-c', script, '_', targetPath], { timeout: 5000 }, (err, stdout) => {
@@ -995,6 +1014,7 @@ function runExtDiskProbeCmd(targetPath) {
 }
 
 let extDiskQuickRetryTimer = null;
+let lastExtDiskWriteProbeTs = 0;
 async function probeExternalDiskHealth(forceImmediate = false) {
     if (!isLocalMountMode()) {
         extDiskHealth.checked = false;
@@ -1011,7 +1031,9 @@ async function probeExternalDiskHealth(forceImmediate = false) {
     const wasChecked = extDiskHealth.checked;
     const prevOnline = extDiskHealth.online;
     try {
-        const res = await runExtDiskProbeCmd(p);
+        const needWrite = forceImmediate || !wasChecked || !prevOnline || (Date.now() - lastExtDiskWriteProbeTs >= 300000);
+        const res = await runExtDiskProbeCmd(p, needWrite);
+        if (needWrite && res.ok) lastExtDiskWriteProbeTs = Date.now();
         extDiskHealth.lastCheckTs = Date.now();
 
         if (res.ok) {
@@ -1028,7 +1050,7 @@ async function probeExternalDiskHealth(forceImmediate = false) {
                 const bmAfter = getEffectiveBufferMode();
                 console.log(`[TBV-NVR] 🟢 Ổ cứng ngoài (${p}) ĐÃ BẬT LẠI (ON) -> Tự chuyển nháp: ${bmAfter.toUpperCase()}`);
                 addAudit('storage', `Ổ cứng ngoài (${p}) ĐÃ BẬT LẠI (ON) — tự chuyển nháp về ${bmAfter.toUpperCase()}`);
-                refreshLocalStatsCache(true);
+                refreshLocalStatsCache(true).catch(() => {});
                 reconcileAllRecorders();
                 if (nvrConfig.notify && nvrConfig.notify.telegramEnabled) {
                     const downTxt = downMs > 0 ? `\n⏱️ Thời gian ngắt: ${fmtDurationVi(downMs)}` : '';
@@ -1073,10 +1095,10 @@ async function probeExternalDiskHealth(forceImmediate = false) {
     return extDiskHealth;
 }
 
-// Giám sát sức khỏe ổ cứng ngoài mỗi 15 giây + tự đồng bộ lại nơi ghi nháp của FFmpeg mỗi 30 giây
+// Giám sát sức khỏe ổ cứng ngoài mỗi 60 giây (test ghi dd mỗi 5 phút) + đồng bộ nơi ghi nháp FFmpeg mỗi 30 giây
 setInterval(() => {
     probeExternalDiskHealth(false).catch(() => {});
-}, 15000);
+}, 60000);
 
 setInterval(() => {
     try {
@@ -1307,15 +1329,15 @@ function reconcileAllRecorders() {
     }
 }
 
-function moveFileSafe(src, dst) {
+async function moveFileSafe(src, dst) {
     const dir = path.dirname(dst);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    await fs.promises.mkdir(dir, { recursive: true });
     try {
-        fs.renameSync(src, dst);
+        await fs.promises.rename(src, dst);
     } catch (e) {
         if (e.code === 'EXDEV') {
-            fs.copyFileSync(src, dst);
-            fs.unlinkSync(src);
+            await fs.promises.copyFile(src, dst);
+            await fs.promises.unlink(src);
         } else {
             throw e;
         }
@@ -1323,7 +1345,11 @@ function moveFileSafe(src, dst) {
 }
 
 // Quét các đoạn .mp4 đã ghi xong mỗi 5 giây -> chuyển vào Ổ cứng và/hoặc đẩy hàng đợi Google Drive
-function processFinishedSegments() {
+let _processingSegments = false;
+async function processFinishedSegments() {
+    if (_processingSegments) return;
+    _processingSegments = true;
+    try {
     const now = Date.now();
     const segSec = Math.max(30, Math.min(600, parseInt(nvrConfig.storage.segmentSeconds || 60, 10)));
 
@@ -1383,7 +1409,7 @@ function processFinishedSegments() {
                 if (needLocal && nvrConfig.storage.localPath && isExternalMountAvailable()) {
                     try {
                         localDest = path.join(nvrConfig.storage.localPath, dateStr, camSlug, clipName);
-                        moveFileSafe(full, localDest);
+                        await moveFileSafe(full, localDest);
                         localStats.savedCount = (localStats.savedCount || 0) + 1;
                         localStats.savedBytes = (localStats.savedBytes || 0) + Number(st.size || 0);
                         localStats.lastErr = '';
@@ -1415,7 +1441,7 @@ function processFinishedSegments() {
                         // Đưa vào hàng đợi đệm theo chế độ đã chọn (RAM / Ổ ngoài / Ổ Ubuntu) và dùng chung cho cả SMB + Drive
                         const qDest = path.join(getQueueDir(), `${cam.id}__${dateStr}__${clipName}`);
                         try {
-                            moveFileSafe(full, qDest);
+                            await moveFileSafe(full, qDest);
                             uploadSrc = qDest;
                             deleteAfter = true;
                             retainTempQueueFile(uploadSrc, remoteCount);
@@ -1465,8 +1491,11 @@ function processFinishedSegments() {
             }
         }
     }
+    } finally {
+        _processingSegments = false;
+    }
 }
-setInterval(processFinishedSegments, 5000);
+setInterval(() => { processFinishedSegments().catch(() => {}); }, 5000);
 
 // =============================================================================
 // 5. GOOGLE DRIVE OAUTH DEVICE FLOW + TẢI LÊN + TỰ ĐỘNG DỌN VĨNH VIỄN
@@ -2118,13 +2147,15 @@ function sanitizeSmbSubDir(raw) {
     const parts = String(raw || 'TBV_NVR')
         .replace(/\\/g, '/')
         .split('/')
-        .map(x => x.trim().replace(/[<>:"|?*\x00-\x1f]/g, ''))
+        .map(x => x.trim().replace(/[<>:"|?*;!`$&\x00-\x1f]/g, ''))
         .filter(x => x && x !== '.' && x !== '..');
     return parts.length ? parts.join('/') : 'TBV_NVR';
 }
 
 function smbQuote(p) {
-    return '"' + String(p || '').replace(/\\/g, '/').replace(/"/g, '') + '"';
+    const s = String(p || '').replace(/\\/g, '/');
+    if (/[;"!\r\n`$|&]/.test(s)) throw new Error('Đường dẫn SMB chứa ký tự cấm!');
+    return '"' + s + '"';
 }
 
 function runSmbClient(smbCfg, smbCmd, timeoutMs = 45000) {
@@ -2133,6 +2164,7 @@ function runSmbClient(smbCfg, smbCmd, timeoutMs = 45000) {
         const share = String(smbCfg?.share || '').trim().replace(/^\/+|\/+$/g, '');
         const port = Math.max(1, Math.min(65535, parseInt(smbCfg?.port || 445, 10)));
         if (!host || !share) return reject(new Error('Chưa cấu hình IP Máy chủ SMB hoặc tên Share!'));
+        if (!/^[a-zA-Z0-9._-]+$/.test(host) || !/^[a-zA-Z0-9._ -]+$/.test(share)) return reject(new Error('Host hoặc Share SMB không hợp lệ!'));
 
         // Ghi file auth quyền 0600 trong RAM (không truyền mật khẩu qua tham số dòng lệnh)
         const authDir = fs.existsSync('/dev/shm') ? '/dev/shm' : NVR_DATA_DIR;
@@ -2382,7 +2414,7 @@ function pumpSmbQueue() {
 
 function isSafeSmbCameraRelPath(relPath, allowedRoots) {
     const clean = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!clean || clean.includes('..') || !clean.endsWith('.mp4')) return false;
+    if (!clean || clean.includes('..') || !clean.endsWith('.mp4') || /[;"!\r\n`$|&]/.test(clean)) return false;
     for (const root of allowedRoots) {
         const prefix = root + '/';
         if (!clean.startsWith(prefix)) continue;
@@ -2626,8 +2658,12 @@ async function syncSmbDayForCamera(cam, dateStr, force = false) {
 
 async function downloadSmbFileToCache(relPath) {
     const cleanRel = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!cleanRel || cleanRel.includes('..') || !cleanRel.endsWith('.mp4')) {
+    const allowedRoots = [sanitizeSmbSubDir(nvrConfig.storage?.smb?.subDir), 'LiteNVR'].filter(Boolean);
+    if (!cleanRel || cleanRel.includes('..') || !cleanRel.endsWith('.mp4') || !isSafeSmbCameraRelPath(cleanRel, allowedRoots)) {
         throw new Error('Đường dẫn file SMB không hợp lệ');
+    }
+    if (!smbIndex.files.some(f => f.relPath === cleanRel)) {
+        throw new Error('File SMB không thuộc chỉ mục NVR');
     }
     const cacheDir = getPlayCacheDir();
     const key = crypto.createHash('md5').update(cleanRel).digest('hex');
@@ -2691,6 +2727,37 @@ function scanLocalRecordingsAll() {
     return results;
 }
 
+async function scanLocalRecordingsAllAsync() {
+    const base = nvrConfig.storage.localPath;
+    if (!base || !fs.existsSync(base)) return [];
+    const results = [];
+    let dateDirs = [];
+    try { dateDirs = (await fs.promises.readdir(base)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort(); } catch (_) { return []; }
+    let ticks = 0;
+    for (const d of dateDirs) {
+        const dPath = path.join(base, d);
+        let camDirs = [];
+        try { camDirs = await fs.promises.readdir(dPath); } catch (_) { continue; }
+        for (const c of camDirs) {
+            const cPath = path.join(dPath, c);
+            let stC;
+            try { stC = await fs.promises.stat(cPath); } catch (_) { continue; }
+            if (!stC.isDirectory()) continue;
+            let files = [];
+            try { files = (await fs.promises.readdir(cPath)).filter(f => f.endsWith('.mp4')).sort(); } catch (_) { continue; }
+            for (const f of files) {
+                const full = path.join(cPath, f);
+                try {
+                    const st = await fs.promises.stat(full);
+                    results.push({ full, dateStr: d, camSlug: c, fileName: f, size: st.size, mtimeMs: st.mtimeMs });
+                } catch (_) {}
+                if ((++ticks % 100) === 0) await new Promise(r => setImmediate(r));
+            }
+        }
+    }
+    return results;
+}
+
 function removeEmptyDirs(base) {
     if (!base || !fs.existsSync(base)) return;
     try {
@@ -2710,12 +2777,15 @@ function removeEmptyDirs(base) {
     } catch (_) {}
 }
 
-function cleanupLocalStorage() {
+let _localCleanupBusy = false;
+async function cleanupLocalStorage() {
     const s = nvrConfig.storage;
-    if (!s.localEnabled || !s.localPath || !isExternalMountAvailable()) {
+    if (_localCleanupBusy || !s.localEnabled || !s.localPath || !isExternalMountAvailable()) {
         return { deleted: 0, freedBytes: 0 };
     }
-    const all = scanLocalRecordingsAll();
+    _localCleanupBusy = true;
+    try {
+    const all = await scanLocalRecordingsAllAsync();
     all.sort((a, b) => (a.dateStr + '_' + parseClipTime(a.fileName).timeLabel).localeCompare(b.dateStr + '_' + parseClipTime(b.fileName).timeLabel));
 
     let totalSize = all.reduce((acc, x) => acc + x.size, 0);
@@ -2741,7 +2811,7 @@ function cleanupLocalStorage() {
 
         if (!overDays && !overMaxGb && !underFreeGb && !overPct) break;
         try {
-            fs.unlinkSync(item.full);
+            await fs.promises.unlink(item.full);
             deleted++;
             freedBytes += item.size;
             totalSize = Math.max(0, totalSize - item.size);
@@ -2775,13 +2845,16 @@ function cleanupLocalStorage() {
         }
     }
     return { deleted, freedBytes };
+    } finally {
+        _localCleanupBusy = false;
+    }
 }
 
 setInterval(() => {
-    try { cleanupLocalStorage(); } catch (_) {}
+    cleanupLocalStorage().catch(() => {});
     cleanupSmbStorage().catch(() => {});
     cleanupGoogleDrive().catch(() => {});
-}, 5 * 60 * 1000);
+}, 15 * 60 * 1000);
 
 // Dọn định kỳ bộ đệm xem lại trên RAM & các file ghép xuất đã cũ quá 30 phút
 setInterval(() => {
@@ -2891,7 +2964,25 @@ async function scanNetworkForCameras(cidr = DEFAULT_SCAN_CIDR) {
     });
 }
 
+function isValidRtspUrl(s) {
+    return /^rtsps?:\/\/[^\s]+$/i.test(String(s || '').trim());
+}
+
+function pipeFileSafe(res, rs) {
+    rs.on('error', () => {
+        if (!res.headersSent) res.writeHead(404);
+        if (!res.writableEnded) res.end();
+    });
+    res.on('close', () => {
+        if (!res.writableEnded) rs.destroy();
+    });
+    rs.pipe(res);
+}
+
 function probeRtspStream(rtspUrl) {
+    if (!isValidRtspUrl(rtspUrl)) {
+        return Promise.resolve({ ok: false, message: 'URL camera phải bắt đầu bằng rtsp:// hoặc rtsps://' });
+    }
     return new Promise((resolve) => {
         execFile('ffprobe', [
             '-v', 'quiet', '-print_format', 'json',
@@ -2962,11 +3053,11 @@ function streamVideoWithRange(req, res, filePath, downloadName = null) {
         headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
         headers['Content-Length'] = end - start + 1;
         res.writeHead(206, headers);
-        fs.createReadStream(filePath, { start, end }).pipe(res);
+        pipeFileSafe(res, fs.createReadStream(filePath, { start, end }));
     } else {
         headers['Content-Length'] = total;
         res.writeHead(200, headers);
-        fs.createReadStream(filePath).pipe(res);
+        pipeFileSafe(res, fs.createReadStream(filePath));
     }
 }
 
@@ -3205,6 +3296,7 @@ function streamH264PlaybackInstant(req, res, srcFile) {
 async function downloadDriveFileToCache(fileId) {
     const safeId = String(fileId || '').replace(/[^a-zA-Z0-9_-]/g, '');
     if (!safeId) throw new Error('Mã file Drive không hợp lệ');
+    if (!driveIndex.files.some(f => f.fileId === safeId)) throw new Error('File Drive không thuộc chỉ mục NVR');
     const cacheDir = getPlayCacheDir();
     prunePlayCache(cacheDir, getEffectiveBufferMode() === 'ram' ? 180 * 1048576 : 700 * 1048576);
     const cacheFile = path.join(cacheDir, `${safeId}.mp4`);
@@ -3261,12 +3353,13 @@ async function downloadDriveFileToCache(fileId) {
     return p;
 }
 
-function maskConfigForUi() {
+function maskConfigForUi(isAdmin = true) {
     const g = nvrConfig.gdrive;
     const n = nvrConfig.notify;
     return {
         cameras: nvrConfig.cameras.map(c => ({
             ...c,
+            ...(isAdmin ? {} : { rtspMain: '', rtspSub: '' }),
             runtime: {
                 status: camRuntime[c.id]?.status || 'idle',
                 lastSegmentTs: camRuntime[c.id]?.lastSegmentTs || 0,
@@ -3796,7 +3889,7 @@ function stopAiWorker() {
 function ensureAiWorkerStarted() {
     if (aiRuntime.proc && aiRuntime.ready) return Promise.resolve(true);
     if (!isAiEnvironmentReady()) {
-        aiRuntime.lastErr = 'Thiếu /opt/tbv-ai, model yolov8n.onnx hoặc nvr_ai_worker.py';
+        aiRuntime.lastErr = 'Thiếu môi trường Python AI, model yolov8n.onnx hoặc nvr_ai_worker.py';
         return Promise.resolve(false);
     }
     if (aiRuntime.starting) {
@@ -4162,7 +4255,7 @@ const server = http.createServer(async (req, res) => {
                     'X-Accel-Buffering': 'no',
                     'Content-Length': st.size
                 });
-                fs.createReadStream(segFile).pipe(res);
+                pipeFileSafe(res, fs.createReadStream(segFile));
                 return;
             }
             return sendJson(res, { success: false, message: 'File HLS không hợp lệ' }, 404);
@@ -4170,10 +4263,29 @@ const server = http.createServer(async (req, res) => {
 
         // 1B. Proxy trực tiếp sang go2rtc nội bộ (/stream/* -> http://127.0.0.1:1984/api/*)
         if (p.startsWith('/stream/')) {
-            const subPath = '/api/' + p.slice('/stream/'.length) + u.search;
+            const rawSub = p.slice('/stream/'.length);
+            const normSub = path.posix.normalize('/' + rawSub).slice(1);
+            const allowGet = /^(frame\.jpeg|stream\.(mp4|m3u8|ts|mse)|hls\/[a-zA-Z0-9._\/-]+)$/.test(normSub);
+            const allowPost = (normSub === 'webrtc');
+            if (rawSub.includes('..') || rawSub.includes('\\') ||
+                ((req.method === 'GET' || req.method === 'HEAD') ? !allowGet : !(req.method === 'POST' && allowPost))) {
+                return sendJson(res, { success: false, message: 'Stream endpoint bị chặn' }, 403);
+            }
+            const allowedStreams = new Set();
+            for (const c of (nvrConfig.cameras || [])) {
+                if (c && c.id) {
+                    allowedStreams.add(`${c.id}_main`);
+                    allowedStreams.add(`${c.id}_sub`);
+                    allowedStreams.add(`${c.id}_h264`);
+                }
+            }
+            const srcParams = u.searchParams.getAll('src');
+            if (srcParams.some(v => !allowedStreams.has(v))) {
+                return sendJson(res, { success: false, message: 'Tên luồng src không hợp lệ' }, 403);
+            }
+            const subPath = '/api/' + normSub + u.search;
             const fwdHeaders = { ...req.headers, host: `${GO2RTC_HOST}:${GO2RTC_API_PORT}` };
-            delete fwdHeaders['connection'];
-            delete fwdHeaders['transfer-encoding'];
+            for (const h of ['connection', 'transfer-encoding', 'authorization', 'cookie', 'x-admin-token', 'x-auth-token']) delete fwdHeaders[h];
             const upReq = http.request({
                 hostname: GO2RTC_HOST,
                 port: GO2RTC_API_PORT,
@@ -4198,6 +4310,7 @@ const server = http.createServer(async (req, res) => {
 
         // 2. Tổng quan trạng thái hệ thống & cấu hình
         if (p === '/status' && req.method === 'GET') {
+            const isAdminReq = process.env.NVR_STANDALONE_HA === '1' || req.headers['x-tbv-nvr-role'] === 'admin';
             if (u.searchParams.get('probe') === '1' && isLocalMountMode()) {
                 await probeExternalDiskHealth(true);
             }
@@ -4227,7 +4340,7 @@ const server = http.createServer(async (req, res) => {
                     ramUsedGb: +(usedRam / 1073741824).toFixed(2),
                     ramTotalGb: +(totalRam / 1073741824).toFixed(2),
                     ramPercent: Math.round((usedRam / totalRam) * 100),
-                    disk: localDisk,
+                    disk: isAdminReq ? localDisk : { ...localDisk, path: '' },
                     shm: shmDisk,
                     effectiveBufferMode: getEffectiveBufferMode(),
                     gpuVaapiActive: isVaapiAvailable(),
@@ -4237,7 +4350,7 @@ const server = http.createServer(async (req, res) => {
                         monitored: isLocalMountMode(),
                         checked: extDiskHealth.checked,
                         online: isLocalMountMode() ? extDiskHealth.online : true,
-                        path: nvrConfig.storage.localPath || '',
+                        path: isAdminReq ? (nvrConfig.storage.localPath || '') : '',
                         reason: extDiskHealth.reason || '',
                         lastCheckTs: extDiskHealth.lastCheckTs,
                         lastChangeTs: extDiskHealth.lastChangeTs,
@@ -4279,7 +4392,7 @@ const server = http.createServer(async (req, res) => {
                     };
                 })(),
                 localQueue: (() => {
-                    if (isLocalMountMode()) refreshLocalStatsCache(false);
+                    if (isLocalMountMode()) refreshLocalStatsCache(false).catch(() => {});
                     const writingCnt = nvrConfig.cameras.filter(c => camNeedsLocal(c) && camRuntime[c.id]?.status === 'recording').length;
                     return {
                         writing: writingCnt,
@@ -4289,7 +4402,7 @@ const server = http.createServer(async (req, res) => {
                         cleanedCount: localStats.cleanedCount || 0,
                         lastErr: localStats.lastErr || '',
                         recentLogs: localRecentLog.slice(0, 30),
-                        disk: localDisk
+                        disk: isAdminReq ? localDisk : { ...localDisk, path: '' }
                     };
                 })(),
                 smbQueue: {
@@ -4318,7 +4431,7 @@ const server = http.createServer(async (req, res) => {
                     syncState: driveSyncState,
                     recentLogs: getDriveRecentView()
                 },
-                config: maskConfigForUi()
+                config: (() => { const cfg = maskConfigForUi(isAdminReq); if (!isAdminReq) { cfg.storage = { mode: cfg.storage.mode, effectiveBufferMode: cfg.storage.effectiveBufferMode, localDays: cfg.storage.localDays, smb: { enabled: !!(cfg.storage.smb && cfg.storage.smb.enabled) } }; cfg.gdrive = { enabled: !!cfg.gdrive.enabled }; cfg.notify = { enabled: !!cfg.notify.enabled }; } return cfg; })()
             });
         }
 
@@ -4331,7 +4444,7 @@ const server = http.createServer(async (req, res) => {
 
         if (p === '/cameras/test' && req.method === 'POST') {
             const body = await readBodyJson(req);
-            if (!body.rtspUrl) return sendJson(res, { success: false, message: 'Thiếu đường dẫn RTSP!' });
+            if (!body.rtspUrl || !isValidRtspUrl(body.rtspUrl)) return sendJson(res, { success: false, message: 'URL camera phải bắt đầu bằng rtsp:// hoặc rtsps://' }, 400);
             const info = await probeRtspStream(body.rtspUrl.trim());
             return sendJson(res, { success: info.ok, ...info });
         }
@@ -4339,6 +4452,9 @@ const server = http.createServer(async (req, res) => {
         if (p === '/cameras' && req.method === 'POST') {
             const b = await readBodyJson(req);
             if (!b.name || !b.rtspMain) return sendJson(res, { success: false, message: 'Vui lòng nhập Tên camera và đường dẫn RTSP chính!' });
+            if (!isValidRtspUrl(b.rtspMain) || (b.rtspSub && !isValidRtspUrl(b.rtspSub))) {
+                return sendJson(res, { success: false, message: 'URL camera phải bắt đầu bằng rtsp:// hoặc rtsps://' }, 400);
+            }
             const isEdit = !!b.id && nvrConfig.cameras.some(c => c.id === b.id);
             const camObj = {
                 id: isEdit ? b.id : ('cam_' + crypto.randomBytes(4).toString('hex')),
@@ -4406,12 +4522,16 @@ const server = http.createServer(async (req, res) => {
             if (mode === 'smb' && (!nextSmb.host || !nextSmb.share)) {
                 return sendJson(res, { success: false, message: 'Vui lòng nhập đầy đủ IP Máy chủ SMB và tên Share!' });
             }
+            const resolvedLocalPath = path.resolve(String(b.localPath || nvrConfig.storage.localPath || DEFAULT_LOCAL_REC_DIR).trim());
+            if (mode === 'local' && !isAllowedLocalStoragePath(resolvedLocalPath)) {
+                return sendJson(res, { success: false, message: 'Đường dẫn lưu trữ cục bộ phải nằm trong /media/, /share/ hoặc /mnt/!' }, 400);
+            }
 
             nvrConfig.storage = {
                 mode,
                 bufferMode,
                 localEnabled: (mode === 'local'),
-                localPath: String(b.localPath || nvrConfig.storage.localPath || DEFAULT_LOCAL_REC_DIR).trim(),
+                localPath: resolvedLocalPath,
                 segmentSeconds: Math.max(30, Math.min(600, parseInt(b.segmentSeconds || nvrConfig.storage.segmentSeconds || 60, 10))),
                 maxDays: Math.max(0, parseInt(b.maxDays !== undefined ? b.maxDays : (nvrConfig.storage.maxDays ?? 30), 10)),
                 maxGb: Math.max(0, parseFloat(b.maxGb !== undefined ? b.maxGb : (nvrConfig.storage.maxGb ?? 400))),
@@ -4429,7 +4549,7 @@ const server = http.createServer(async (req, res) => {
             smbQuotaCache = { ts: 0, data: null };
             saveConfig();
             await probeExternalDiskHealth(true);
-            if (mode === 'local' && isExternalMountAvailable()) refreshLocalStatsCache(true);
+            if (mode === 'local' && isExternalMountAvailable()) refreshLocalStatsCache(true).catch(() => {});
             reconcileAllRecorders();
             pumpSmbQueue();
             const modeLabel = mode === 'smb' ? `NAS SMB (//${nextSmb.host}/${nextSmb.share}/${nextSmb.subDir})` : (mode === 'local' ? `Ổ cứng (${nvrConfig.storage.localPath})` : 'TẮT');
@@ -4572,14 +4692,17 @@ const server = http.createServer(async (req, res) => {
         }
 
         if (p === '/storage/cleanup' && req.method === 'POST') {
-            const r = cleanupLocalStorage();
+            const r = await cleanupLocalStorage();
             addAudit('storage', `Dọn ổ cứng thủ công: xóa ${r.deleted} file`, clientIp);
             return sendJson(res, { success: true, ...r, message: `🧹 Đã dọn ${r.deleted} đoạn video (${(r.freedBytes / 1048576).toFixed(1)} MB)!` });
         }
 
         if (p === '/storage/check' && req.method === 'POST') {
             const b = await readBodyJson(req);
-            const target = String(b.localPath || nvrConfig.storage.localPath || DEFAULT_LOCAL_REC_DIR).trim();
+            const target = path.resolve(String(b.localPath || nvrConfig.storage.localPath || DEFAULT_LOCAL_REC_DIR).trim());
+            if (!isAllowedLocalStoragePath(target)) {
+                return sendJson(res, { success: false, message: 'Đường dẫn lưu trữ cục bộ phải nằm trong /media/, /share/ hoặc /mnt/!' }, 400);
+            }
             const perms = { mkdir: false, write: false, delete: false };
             let errMsg = '';
             let isSeparateMount = false;
@@ -4645,7 +4768,7 @@ const server = http.createServer(async (req, res) => {
         }
 
         if (p === '/storage/rescan' && req.method === 'POST') {
-            refreshLocalStatsCache(true);
+            await refreshLocalStatsCache(true);
             return sendJson(res, {
                 success: true,
                 savedCount: localStats.savedCount,
@@ -4800,7 +4923,7 @@ const server = http.createServer(async (req, res) => {
             const toD = safeDateStr(b.toDate);
             const camFilter = String(b.camId || '').trim();
             const existingSet = new Set(driveIndex.files.map(f => `${f.camId}|${f.dateStr}|${f.fileName}`));
-            const localFiles = scanLocalRecordingsAll();
+            const localFiles = await scanLocalRecordingsAllAsync();
             let queued = 0;
             for (const f of localFiles) {
                 if (f.dateStr < fromD || f.dateStr > toD) continue;
@@ -5230,7 +5353,7 @@ const server = http.createServer(async (req, res) => {
             const cam = nvrConfig.cameras.find(c => c.id === camId) || nvrConfig.cameras[0];
             if (!cam) return sendJson(res, { success: false, message: 'Chưa có camera nào để quét thử!' });
             if (!isAiEnvironmentReady()) {
-                return sendJson(res, { success: false, message: 'Chưa tìm thấy /opt/tbv-ai, model yolov8n.onnx hoặc nvr_ai_worker.py!' });
+                return sendJson(res, { success: false, message: 'Chưa tìm thấy môi trường Python AI, model yolov8n.onnx hoặc nvr_ai_worker.py!' });
             }
             const vn = getVnNowParts();
             const testFile = path.join(AI_EVENTS_DIR, '_test_latest.jpg');
@@ -5480,10 +5603,15 @@ const server = http.createServer(async (req, res) => {
         }
 
         if (p === '/backup/export' && req.method === 'GET') {
-            const safeExport = { ...nvrConfig, exportedAt: getVnNowParts().fullStr };
+            const cloned = JSON.parse(JSON.stringify(nvrConfig));
+            if (cloned.gdrive) { cloned.gdrive.clientSecret = ''; cloned.gdrive.refreshToken = ''; }
+            if (cloned.storage && cloned.storage.smb) { cloned.storage.smb.password = ''; }
+            if (cloned.notify) { cloned.notify.botToken = ''; }
+            const safeExport = { ...cloned, exportedAt: getVnNowParts().fullStr };
             const buf = Buffer.from(JSON.stringify(safeExport, null, 2), 'utf8');
             res.writeHead(200, {
                 'Content-Type': 'application/json',
+                'Cache-Control': 'no-store',
                 'Content-Disposition': `attachment; filename="tbv_nvr_backup_${getVnNowParts().dateIso}.json"`,
                 'Content-Length': buf.length
             });
@@ -5493,14 +5621,50 @@ const server = http.createServer(async (req, res) => {
         if (p === '/backup/import' && req.method === 'POST') {
             const b = await readBodyJson(req);
             if (!b || !Array.isArray(b.cameras)) {
-                return sendJson(res, { success: false, message: 'File cấu hình không hợp lệ!' });
+                return sendJson(res, { success: false, message: 'File cấu hình không hợp lệ!' }, 400);
+            }
+            if (b.storage && b.storage.localPath !== undefined && String(b.storage.localPath).trim() !== '') {
+                const impLocal = path.resolve(String(b.storage.localPath).trim());
+                if (!isAllowedLocalStoragePath(impLocal)) {
+                    return sendJson(res, { success: false, message: 'Đường dẫn storage.localPath trong file backup phải nằm trong /media/, /share/ hoặc /mnt/!' }, 400);
+                }
+                b.storage.localPath = impLocal;
+            }
+            for (const c of b.cameras) {
+                if (!c || (c.id && !/^[a-zA-Z0-9_-]{1,64}$/.test(String(c.id)))) {
+                    return sendJson(res, { success: false, message: 'ID camera trong file backup không hợp lệ!' }, 400);
+                }
+                if (!isValidRtspUrl(c.rtspMain) || (c.rtspSub && !isValidRtspUrl(c.rtspSub))) {
+                    return sendJson(res, { success: false, message: 'URL camera trong file backup phải bắt đầu bằng rtsp:// hoặc rtsps://' }, 400);
+                }
             }
             const def = defaultConfig();
+            const prev = nvrConfig;
+            const inSmb = (b.storage && b.storage.smb) || {};
+            const inGd = b.gdrive || {};
+            const inNf = b.notify || {};
             nvrConfig = {
                 cameras: b.cameras,
-                storage: { ...def.storage, ...(b.storage || {}) },
-                gdrive: { ...def.gdrive, ...(b.gdrive || {}) },
-                notify: { ...def.notify, ...(b.notify || {}) },
+                storage: {
+                    ...def.storage,
+                    ...(b.storage || {}),
+                    smb: {
+                        ...def.storage.smb,
+                        ...inSmb,
+                        password: (inSmb.password !== undefined && String(inSmb.password).trim() !== '') ? String(inSmb.password) : (prev.storage?.smb?.password || '')
+                    }
+                },
+                gdrive: {
+                    ...def.gdrive,
+                    ...inGd,
+                    clientSecret: (inGd.clientSecret !== undefined && String(inGd.clientSecret).trim() !== '') ? String(inGd.clientSecret) : (prev.gdrive?.clientSecret || ''),
+                    refreshToken: (inGd.refreshToken !== undefined && String(inGd.refreshToken).trim() !== '') ? String(inGd.refreshToken) : (prev.gdrive?.refreshToken || '')
+                },
+                notify: {
+                    ...def.notify,
+                    ...inNf,
+                    botToken: (inNf.botToken !== undefined && String(inNf.botToken).trim() !== '') ? String(inNf.botToken) : (prev.notify?.botToken || '')
+                },
                 ai: { ...def.ai, ...(b.ai || {}) }
             };
             saveConfig();
@@ -5519,10 +5683,11 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(NVR_PORT, NVR_BIND_HOST, () => {
-    console.log(`🎥 TBV NVR AI v3.0.0 (GPU VAAPI=${isVaapiAvailable() ? 'ON' : 'OFF'}) đang chạy tại ${NVR_BIND_HOST}:${NVR_PORT}`);
-    addAudit('system', `Khởi động TBV NVR v2.10 (GPU VAAPI=${isVaapiAvailable() ? 'BẬT' : 'KHÔNG'})`);
+    console.log(`🎥 TBV NVR AI v3.0.2 (GPU VAAPI=${isVaapiAvailable() ? 'ON' : 'OFF'}) đang chạy tại ${NVR_BIND_HOST}:${NVR_PORT}`);
+    addAudit('system', `Khởi động TBV NVR AI v3.0.2 (GPU VAAPI=${isVaapiAvailable() ? 'BẬT' : 'KHÔNG'})`);
     setTimeout(async () => {
         await probeExternalDiskHealth(true);
+        if (isLocalMountMode() && isExternalMountAvailable()) refreshLocalStatsCache(true).catch(() => {});
         await syncAllCamerasToGo2rtc();
         reconcileAllRecorders();
         reconcileAiWorker();
@@ -5530,11 +5695,16 @@ server.listen(NVR_PORT, NVR_BIND_HOST, () => {
     }, 3000);
 });
 
-process.on('SIGTERM', () => {
+let _shuttingDown = false;
+function gracefulShutdown() {
+    if (_shuttingDown) return;
+    _shuttingDown = true;
     stopAiWorker();
     for (const id of Object.keys(camRuntime)) stopCameraRecorder(id);
     for (const id of Object.keys(liveHlsWorkers)) stopLiveHls(id);
     try { if (driveIndexDirty) writeJsonAtomic(DRIVE_INDEX_FILE, driveIndex, false, 0o600); } catch (_) {}
     try { if (smbIndexDirty) writeJsonAtomic(SMB_INDEX_FILE, smbIndex, false, 0o600); } catch (_) {}
-    process.exit(0);
-});
+    setTimeout(() => process.exit(0), 3500).unref();
+}
+process.on('SIGTERM', gracefulShutdown);
+process.on('SIGINT', gracefulShutdown);

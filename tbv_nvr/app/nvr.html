@@ -2,8 +2,12 @@
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-        <title>TBV NVR Pro - Camera Bảo Mật</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="TBV NVR AI">
+    <title>TBV NVR Pro - Camera Bảo Mật</title>
     <link rel="icon" type="image/png" href="./icon.png">
     <link rel="apple-touch-icon" href="./icon.png">
         <meta name="theme-color" content="#070b14">
@@ -17,17 +21,37 @@
             --blue: #38bdf8; --green: #10b981; --orange: #f59e0b; --red: #f43f5e; --purple: #8b5cf6;
         }
         * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', sans-serif; -webkit-tap-highlight-color: transparent; }
-        body { background: var(--bg-dark); color: var(--text); min-height: 100vh; padding-bottom: 78px; }
+        html, body {
+            height: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            overscroll-behavior: none;
+        }
+        body {
+            background: var(--bg-dark);
+            color: var(--text);
+            display: flex;
+            flex-direction: column;
+            padding-bottom: 0;
+        }
+        .nvr-scroll-area {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior-y: contain;
+            padding-bottom: 18px;
+        }
 
         .top-sticky-shell {
-            position: sticky; top: 0; z-index: 60;
+            position: relative; z-index: 60; flex-shrink: 0;
             background: rgba(11, 18, 32, 0.96); backdrop-filter: blur(12px);
             border-bottom: 1px solid var(--border);
             box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
         }
         .top-nav {
             display: flex; align-items: center; justify-content: space-between; gap: 8px;
-            padding: 8px 12px; border-bottom: 1px solid rgba(51, 65, 85, 0.65);
+            padding: max(8px, env(safe-area-inset-top, 0px)) 12px 8px 12px; border-bottom: 1px solid rgba(51, 65, 85, 0.65);
         }
         .top-stats-wrap {
             width: 100%; max-width: 1320px; margin: 0 auto; padding: 7px 12px 8px;
@@ -193,7 +217,7 @@
             width: 100%; max-width: 680px; background: var(--panel-bg);
             border: 1px solid var(--border); border-radius: 15px; overflow: hidden;
             box-shadow: 0 20px 50px rgba(0,0,0,0.65); display: flex; flex-direction: column;
-            max-height: 92vh;
+            max-height: 92dvh;
         }
         .snap-head {
             display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -327,7 +351,7 @@
 
         /* Thanh thông báo & lưu file ngay trong App (không bao giờ chuyển trang làm mất nút quay lại) */
         .inapp-dl-bar {
-            position: fixed; left: 10px; right: 10px; bottom: 74px; z-index: 95;
+            position: fixed; left: 10px; right: 10px; bottom: calc(74px + env(safe-area-inset-bottom, 0px)); z-index: 95;
             max-width: 540px; margin: 0 auto;
             background: rgba(15, 23, 42, 0.97); backdrop-filter: blur(10px);
             border: 1px solid rgba(56, 189, 248, 0.55); border-radius: 12px;
@@ -482,7 +506,7 @@
         }
         /* Hộp thông báo nổi AI ngay trên màn hình app */
         .ai-screen-alert {
-            position: fixed; top: 12px; left: 10px; right: 10px; z-index: 120;
+            position: fixed; top: max(12px, env(safe-area-inset-top, 0px)); left: 10px; right: 10px; z-index: 120;
             max-width: 460px; margin: 0 auto;
             background: rgba(15, 23, 42, 0.97); backdrop-filter: blur(10px);
             border: 1px solid rgba(244, 63, 94, 0.75); border-radius: 12px;
@@ -559,10 +583,11 @@
 
         /* Bottom Nav 4 Tab */
         .bottom-nav {
-            position: fixed; bottom: 0; left: 0; width: 100%; z-index: 100;
+            position: relative !important; bottom: auto; left: auto; width: 100%; z-index: 100;
+            flex-shrink: 0;
             background: rgba(11, 17, 30, 0.96); backdrop-filter: blur(14px);
             border-top: 1px solid var(--border); display: flex; justify-content: space-around;
-            padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
+            padding: 8px 0 max(8px, env(safe-area-inset-bottom, 0px));
         }
         .nav-tab {
             display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1;
@@ -573,14 +598,78 @@
         .nav-tab.active i { filter: drop-shadow(0 0 8px rgba(56,189,248,0.5)); transform: translateY(-1px); }
 
         .toast {
-            position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%);
+            position: fixed; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%);
             background: #1e293b; color: #fff; border: 1px solid var(--blue);
             padding: 9px 16px; border-radius: 20px; font-size: 12px; font-weight: 700;
             box-shadow: 0 8px 24px rgba(0,0,0,0.55); z-index: 999; display: none;
             max-width: 92vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }
     </style>
-    </head>
+    <style id="nvrAiV3LightFix">
+        html[data-theme="light"] #aiV3AdvancedBox {
+            background: #f1f5f9 !important;
+            border-color: rgba(2, 132, 199, 0.35) !important;
+            color: #0f172a !important;
+        }
+        html[data-theme="light"] #aiV3AdvancedBox > div:first-child {
+            color: #0369a1 !important;
+        }
+        html[data-theme="light"] #btnOpenZoneModal {
+            background: rgba(2, 132, 199, 0.1) !important;
+            border-color: rgba(2, 132, 199, 0.45) !important;
+            color: #0369a1 !important;
+            font-weight: 700;
+        }
+        html[data-theme="light"] #aiFacesManagerBox {
+            background: #f0fdf4 !important;
+            border-color: rgba(5, 150, 105, 0.35) !important;
+            color: #0f172a !important;
+        }
+        html[data-theme="light"] #aiFacesManagerBox > div:first-child > div {
+            color: #047857 !important;
+        }
+        html[data-theme="light"] #aiFaceNameInput,
+        html[data-theme="light"] #aiFaceThreshold,
+        html[data-theme="light"] #aiLoiterSec {
+            background: #ffffff !important;
+            color: #0f172a !important;
+            border-color: #cbd5e1 !important;
+        }
+        html[data-theme="light"] #aiFacesGrid > div {
+            background: #ffffff !important;
+            border-color: #cbd5e1 !important;
+            color: #0f172a !important;
+        }
+        html[data-theme="light"] #aiFacesGrid > div span,
+        html[data-theme="light"] #aiFacesGrid > div b {
+            color: #0f172a !important;
+        }
+        html[data-theme="light"] #aiZoneModal > div {
+            background: #ffffff !important;
+            border-color: #cbd5e1 !important;
+            color: #0f172a !important;
+        }
+        html[data-theme="light"] .btn-sm.orange,
+        html.tbv-is-light .btn-sm.orange {
+            background: #f59e0b !important;
+            color: #ffffff !important;
+            border-color: #d97706 !important;
+        }
+        html[data-theme="light"] .btn-sm.green,
+        html.tbv-is-light .btn-sm.green {
+            background: #10b981 !important;
+            color: #ffffff !important;
+            border-color: #059669 !important;
+        }
+        html[data-theme="light"] .btn-sm.red,
+        html.tbv-is-light .btn-sm.red {
+            background: #e11d48 !important;
+            color: #ffffff !important;
+            border-color: #be123c !important;
+        }
+    </style>
+    <style id="tbvNvrMob">.btn-back{white-space:nowrap;flex-shrink:0;}@media (max-width:420px){.top-nav{padding:max(8px,env(safe-area-inset-top,0px)) 8px 8px;gap:5px;}.btn-back{padding:5px 8px;font-size:11px;}.brand{font-size:13px;gap:5px;}.badge-admin{display:none;}.nav-right .btn-sm{padding:6px 8px;font-size:11px;}}</style>
+</head>
 <body>
     <div class="top-sticky-shell">
         <div class="top-nav">
@@ -653,6 +742,7 @@
         </div>
     </div>
 
+    <div class="nvr-scroll-area" id="nvrScrollArea">
     <div class="container">
         <!-- ===================== TAB 1: TRỰC TIẾP (LIVE) ===================== -->
         <div id="pane-live" class="tab-pane active">
@@ -1013,8 +1103,8 @@
                     <div id="stLocalPanel" style="display:none; border-top:1px dashed var(--border); padding-top:10px; margin-top:4px;">
                         <div class="form-grid">
                             <div class="field">
-                                <label>Đường dẫn Ổ cứng đã mount (VD: /mnt/cam_hdd)</label>
-                                <input type="text" id="stLocalPath" class="inp" placeholder="/mnt/cam_hdd">
+                                <label>Đường dẫn Ổ cứng đã mount (VD: /media/tbv_nvr)</label>
+                                <input type="text" id="stLocalPath" class="inp" placeholder="/media/tbv_nvr">
                             </div>
                             <div class="field">
                                 <label>Giữ tối đa (Ngày — 0 = không giới hạn)</label>
@@ -1051,7 +1141,7 @@
                             </div>
                             <div class="scc-main" id="localCheckMain">Chưa kiểm tra dung lượng ổ cứng</div>
                             <div class="scc-bar-track"><div class="scc-bar-fill" id="localCheckBar" style="width:0%"></div></div>
-                            <div class="scc-sub" id="localCheckSub">Nhập đường dẫn thư mục ổ cứng đã mount (VD: /mnt/cam_hdd) rồi bấm <b>Kiểm tra ổ cứng</b>.</div>
+                            <div class="scc-sub" id="localCheckSub">Nhập đường dẫn thư mục ổ cứng đã mount (VD: /media/tbv_nvr) rồi bấm <b>Kiểm tra ổ cứng</b>.</div>
                             <div class="scc-perms" id="localCheckPerms" style="display:none;"></div>
                             <div class="scc-msg" id="localCheckMsg" style="display:none;"></div>
                         </div>
@@ -1322,7 +1412,7 @@
                     </label>
 
                     <!-- TBV AI v3.0: Các mô-đun AI nâng cao (tích bật/tắt độc lập) -->
-                    <div style="margin-top:12px; padding:10px 12px; border-radius:10px; border:1px solid rgba(56,189,248,0.28); background:rgba(15,23,42,0.55); display:flex; flex-direction:column; gap:10px;">
+                    <div id="aiV3AdvancedBox" style="margin-top:12px; padding:10px 12px; border-radius:10px; border:1px solid rgba(56,189,248,0.28); background:rgba(15,23,42,0.55); display:flex; flex-direction:column; gap:10px;">
                         <div style="font-size:12px; font-weight:800; color:#7dd3fc;">✨ Tính năng AI nâng cao (bật/tắt độc lập theo nhu cầu)</div>
 
                         <!-- 1. Vùng báo động Zone / ROI -->
@@ -1475,6 +1565,8 @@
         </div>
     </div>
 
+    </div><!-- /nvr-scroll-area -->
+
     <!-- THANH ĐIỀU HƯỚNG 4 TAB DƯỚI ĐÁY -->
     <nav class="bottom-nav">
         <div class="nav-tab active" id="nav-live" onclick="switchTab('live')"><i class="fa-solid fa-video"></i><span>Trực tiếp</span></div>
@@ -1593,12 +1685,14 @@
         const adminToken = localStorage.getItem('adminToken') || '';
         const userToken = localStorage.getItem('userToken') || localStorage.getItem('tbv_token') || '';
         const NVR_BASE = (window.location.pathname || '/').replace(/\/(?:index|nvr)\.html$/, '').replace(/\/+$/, '');
-        function nvrUrl(p) { return NVR_BASE + (String(p || '').startsWith('/') ? p : '/' + p); }
-        let nvrRole = 'admin';
-        if (!adminToken && !userToken) {
-            alert('⚠️ Vui lòng đăng nhập tài khoản để xem Camera NVR!');
-            window.location.href = '/';
+        function nvrUrl(p) {
+            const s = String(p || '');
+            if (!s || /^https?:\/\/|^blob:|^data:/i.test(s)) return s;
+            const norm = s.startsWith('/') ? s : '/' + s;
+            if (NVR_BASE && (norm === NVR_BASE || norm.startsWith(NVR_BASE + '/'))) return norm;
+            return NVR_BASE + norm;
         }
+        let nvrRole = 'admin';
         function getNvrAuthHeaders(extra = {}) {
             const h = { ...extra };
             if (adminToken) h['x-admin-token'] = adminToken;
@@ -1607,11 +1701,8 @@
         }
         function applyNvrRoleUi() {
             const isViewer = (nvrRole !== 'admin');
-            const backBtn = document.getElementById('nvrBackBtn');
             const badge = document.getElementById('nvrRoleBadge');
-            if (backBtn && (isViewer || location.search.includes('from=home') || document.referrer.includes('home.html'))) { backBtn.href = '/home.html'; backBtn.innerHTML = '<i class="fa-solid fa-arrow-left"></i> Trang Home'; }
             if (isViewer) {
-                if (backBtn) { backBtn.href = '/home.html'; backBtn.innerHTML = '<i class="fa-solid fa-arrow-left"></i> Trang Home'; }
                 if (badge) { badge.innerText = 'CHỈ XEM'; badge.style.background = 'rgba(56,189,248,0.22)'; badge.style.color = '#7dd3fc'; }
                 const navCam = document.getElementById('nav-cameras');
                 const paneCam = document.getElementById('pane-cameras');
@@ -1646,7 +1737,7 @@
                 box.innerHTML = list.map(it => `
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 10px; border-radius:8px; background:var(--panel-sub); border:1px solid var(--border); font-size:12px;">
                         <div><b>${esc(it.email)}</b> <span style="color:#7dd3fc; font-size:11px;">(👁️ Chỉ xem)</span></div>
-                        <button type="button" class="ipb-btn-xs red" onclick="submitNvrShare('remove', '${esc(it.email)}')">Gỡ</button>
+                        <button type="button" class="ipb-btn-xs red" data-em="${esc(it.email)}" onclick="submitNvrShare('remove', this.dataset.em)">Gỡ</button>
                     </div>
                 `).join('');
             } catch (_) {
@@ -1730,12 +1821,14 @@
         }
 
         let toastTm = null;
-        function showToast(msg) {
+        function showToast(msg, isErr = false) {
             const el = document.getElementById('toast');
             el.innerText = msg;
+            el.style.borderColor = isErr ? '#f43f5e' : 'var(--blue)';
+            el.style.color = isErr ? '#fda4af' : '#fff';
             el.style.display = 'block';
             clearTimeout(toastTm);
-            toastTm = setTimeout(() => { el.style.display = 'none'; }, 2800);
+            toastTm = setTimeout(() => { el.style.display = 'none'; }, isErr ? 3600 : 2800);
         }
 
         async function apiNvr(pathUrl, method = 'GET', bodyObj = null) {
@@ -1752,13 +1845,9 @@
                 if (res.status === 403) {
                     let errObj = null;
                     try { errObj = await res.json(); } catch (_) {}
-                    if (errObj && errObj.viewerRestricted) {
-                        showToast(errObj.message || '🔒 Tài khoản chỉ có quyền Xem!');
-                        return { success: false, message: errObj.message || 'Chỉ xem' };
-                    }
-                    alert(nvrRole === 'admin' ? 'Phiên Admin hết hạn hoặc không hợp lệ!' : 'Tài khoản chưa được cấp quyền xem Camera NVR!');
-                    window.location.href = nvrRole === 'admin' ? '/admin.html' : '/home.html';
-                    return { success: false, message: 'Không có quyền truy cập!' };
+                    const msg = (errObj && errObj.message) || '🔒 Không có quyền thực hiện thao tác này!';
+                    showToast(msg, true);
+                    return { success: false, message: msg };
                 }
                 const raw = await res.text();
                 let parsed = null;
@@ -1780,8 +1869,7 @@
                 if (r.ok && d && d.role) {
                     nvrRole = d.role;
                 } else if (r.status === 403) {
-                    alert('⚠️ Tài khoản chưa được cấp quyền xem Camera NVR!');
-                    window.location.href = '/home.html';
+                    showToast('⚠️ Tài khoản chưa được cấp quyền xem Camera NVR!', true);
                     return;
                 }
             } catch (e) {}
@@ -1828,7 +1916,9 @@
             if (showMsg) showToast('⏹ Đã dừng phát xem lại');
         }
 
-        function switchTab(tab) {
+        function switchTab(tab, opts = {}) {
+            const sc = document.getElementById('nvrScrollArea');
+            if (sc) sc.scrollTop = 0;
             const prevTab = currentTab;
             currentTab = tab;
             ['live', 'playback', 'cameras', 'settings'].forEach(t => {
@@ -1851,7 +1941,7 @@
 
             if (tab === 'playback') {
                 populatePbCameras();
-                loadPlaybackList();
+                if (!opts.skipAutoLoad) loadPlaybackList();
             } else if (tab === 'cameras') {
                 renderCameraList();
             } else if (tab === 'settings') {
@@ -1938,6 +2028,7 @@
 
         function destroyAllLivePlayers() {
             for (const hls of hlsInstances.values()) {
+                clearTimeout(hls._tbvRecoverTm);
                 try { hls.destroy(); } catch (_) {}
             }
             hlsInstances.clear();
@@ -2010,6 +2101,14 @@
         }
 
         async function downloadMediaInApp(url, fallbackName = 'TBV_Video.mp4', btnEl = null, mimeType = 'video/mp4') {
+            const needBlobShare = (IS_IOS_DEVICE || IS_STANDALONE_PWA) && !!(navigator.canShare && typeof File !== 'undefined');
+            if (!needBlobShare) {
+                const a = document.createElement('a');
+                a.href = url; a.download = fallbackName; a.style.display = 'none';
+                document.body.appendChild(a); a.click(); a.remove();
+                showToast('⬇️ Đang tải trực tiếp ' + fallbackName);
+                return;
+            }
             if (inAppDlBusy) {
                 showToast('⏳ Đang tải 1 file khác, vui lòng đợi xong...');
                 return;
@@ -2166,7 +2265,7 @@
         function attachLiveStream(videoEl, camId) {
             if (!videoEl) return;
             const existing = hlsInstances.get(camId);
-            if (existing) { try { existing.destroy(); } catch (_) {} hlsInstances.delete(camId); }
+            if (existing) { clearTimeout(existing._tbvRecoverTm); try { existing.destroy(); } catch (_) {} hlsInstances.delete(camId); }
 
             const cam = (nvrState?.config?.cameras || []).find(c => c.id === camId);
             const subCodec = String(cam?.runtime?.codecSub || cam?.codecSub || '').toLowerCase();
@@ -2229,7 +2328,7 @@
                         const now = Date.now();
                         if (now - lastRecoverTs < 4000) return;
                         lastRecoverTs = now;
-                        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) setTimeout(() => hls.startLoad(), 1500);
+                        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) { clearTimeout(hls._tbvRecoverTm); hls._tbvRecoverTm = setTimeout(() => { if (hlsInstances.get(camId) === hls) hls.startLoad(); }, 1500); }
                         else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
                     }
                 });
@@ -2469,6 +2568,8 @@
         async function loadInlinePlayback(camId) {
             const st = inlinePbState[camId];
             if (!st || !st.open) return;
+            const reqSeq = (st.reqSeq || 0) + 1;
+            st.reqSeq = reqSeq;
             const dateStr = document.getElementById('ipbDate_' + camId)?.value;
             const rawSource = document.getElementById('ipbSrc_' + camId)?.value || 'auto';
             const isAiOnly = (rawSource === 'ai');
@@ -2483,7 +2584,7 @@
 
             try {
                 const data = await apiNvr(`/playback/list?camId=${encodeURIComponent(camId)}&date=${encodeURIComponent(dateStr)}&source=${encodeURIComponent(apiSource)}&refreshDrive=0`);
-                if (!inlinePbState[camId] || !inlinePbState[camId].open) return;
+                if (!inlinePbState[camId] || !inlinePbState[camId].open || inlinePbState[camId].reqSeq !== reqSeq) return;
                 const allSegs = data.segments || [];
                 const aiMarkers = data.aiMarkers || [];
                 const segs = isAiOnly ? allSegs.filter(s => (s.aiCount || 0) > 0) : allSegs;
@@ -2609,7 +2710,7 @@
 
             // Tắt luồng Live HLS của riêng cam này để tránh xung đột
             const liveHls = hlsInstances.get(camId);
-            if (liveHls) { try { liveHls.destroy(); } catch (_) {} hlsInstances.delete(camId); }
+            if (liveHls) { clearTimeout(liveHls._tbvRecoverTm); try { liveHls.destroy(); } catch (_) {} hlsInstances.delete(camId); }
 
             // Đánh dấu chip & con trỏ trên timeline 24h
             const chipsEl = document.getElementById('ipbChips_' + camId);
@@ -2872,17 +2973,20 @@
             loadPlaybackList();
         }
 
+        let pbListSeq = 0;
         async function loadPlaybackList(forceDrive = false) {
             const camId = document.getElementById('pbCamSel')?.value;
             const dateStr = document.getElementById('pbDateInp')?.value;
             const source = document.getElementById('pbSourceSel')?.value || 'auto';
             if (!camId || !dateStr) return;
+            const seq = ++pbListSeq;
 
             const gridEl = document.getElementById('pbClipsGrid');
             if (gridEl) gridEl.innerHTML = `<div style="grid-column:1/-1; text-align:center; color:var(--blue); padding:16px; font-size:12px;"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải danh sách đoạn ghi ngày ${esc(dateStr)}...</div>`;
 
             try {
                 const data = await apiNvr(`/playback/list?camId=${encodeURIComponent(camId)}&date=${encodeURIComponent(dateStr)}&source=${encodeURIComponent(source)}&refreshDrive=${forceDrive ? '1' : '0'}`);
+                if (seq !== pbListSeq) return;
                 pbSegments = data.segments || [];
                 pbAiMarkers = data.aiMarkers || [];
                 pbAiFilterOnly = false;
@@ -3240,9 +3344,11 @@
             const jobId = r.jobId;
             expActiveJobId = jobId;
             clearInterval(expPollTimer);
+            let expErrs = 0;
             expPollTimer = setInterval(async () => {
                 const sr = await apiNvr(`/playback/export-status?jobId=${encodeURIComponent(jobId)}`);
-                if (!sr || !sr.success || !sr.job) return;
+                if (!sr || !sr.success || !sr.job) { if (++expErrs >= 5) clearInterval(expPollTimer); return; }
+                expErrs = 0;
                 const j = sr.job;
                 progFill.style.width = Math.max(8, Math.min(100, j.progressPct || 0)) + '%';
                 progTxt.innerText = j.progressText || 'Đang xử lý...';
@@ -3312,20 +3418,23 @@
             box.innerHTML = cams.map(c => `
                 <div class="list-item">
                     <div style="min-width:0; flex:1;">
-                        <div style="font-size:13.5px; font-weight:800; color:#fff;">
-                            ${esc(c.name)} <span class="pill">${esc(c.location || '')}</span>
-                            <span class="pill ${c.runtime?.status === 'recording' ? 'ok' : ''}">${c.recordMode === 'off' ? 'Chỉ Live' : '24/7'}</span>
-                            ${c.saveLocal ? (nvrState?.config?.storage?.mode === 'smb' ? '<span class="pill ok">🌐 NAS SMB</span>' : '<span class="pill ok">💾 Ổ/NAS</span>') : ''}
-                            ${c.saveDrive ? '<span class="pill blue">☁️ Drive</span>' : ''}
+                        <div style="font-size:13.5px; font-weight:800; color:#fff; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                            <span>${esc(c.name)}</span>
+                            ${c.location ? `<span class="pill" style="white-space:nowrap;">${esc(c.location)}</span>` : ''}
+                        </div>
+                        <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-top:5px;">
+                            <span class="pill ${c.runtime?.status === 'recording' ? 'ok' : ''}" style="white-space:nowrap;">${c.recordMode === 'off' ? 'Chỉ Live' : '24/7'}</span>
+                            ${c.saveLocal ? (nvrState?.config?.storage?.mode === 'smb' ? '<span class="pill ok" style="white-space:nowrap;">🌐 NAS SMB</span>' : '<span class="pill ok" style="white-space:nowrap;">💾 Ổ/NAS</span>') : ''}
+                            ${c.saveDrive ? '<span class="pill blue" style="white-space:nowrap;">☁️ Drive</span>' : ''}
                         </div>
                         <div style="font-size:11px; color:var(--muted); font-family:'Fira Code', monospace; margin-top:4px; word-break:break-all;">
-                            ${esc(c.rtspMain.replace(/:[^:@\/]+@/, ':****@'))}
+                            ${esc(String(c.rtspMain || '').replace(/:[^:@\/]+@/, ':****@'))}
                         </div>
                         ${c.runtime?.lastErr ? `<div style="font-size:10.5px; color:var(--red); margin-top:2px;">⚠️ ${esc(c.runtime.lastErr)}</div>` : ''}
                     </div>
                     <div class="cam-actions-col">
-                        <button type="button" class="btn-sm orange" onclick="editCamera('${esc(c.id)}')">✏️ Sửa</button>
-                        <button type="button" class="btn-sm red" onclick="deleteCamera('${esc(c.id)}', '${esc(c.name).replace(/'/g, "\\'")}')">🗑️ Xóa</button>
+                        <button type="button" class="btn-sm orange" data-id="${esc(c.id)}" onclick="editCamera(this.dataset.id)">✏️ Sửa</button>
+                        <button type="button" class="btn-sm red" data-id="${esc(c.id)}" data-name="${esc(c.name)}" onclick="deleteCamera(this.dataset.id, this.dataset.name)">🗑️ Xóa</button>
                     </div>
                 </div>
             `).join('');
@@ -3373,7 +3482,7 @@
                                 <span style="color:var(--muted); margin-left:6px;">${esc(d.model || 'RTSP Camera')}</span>
                                 ${d.onvif ? '<span class="pill ok" style="margin-left:5px;">ONVIF</span>' : ''}
                             </div>
-                            <button type="button" class="btn-sm green" onclick="pickScannedIp('${esc(d.ip)}', '${esc(d.model || '').replace(/'/g, "\\'")}')">➕ Chọn IP này</button>
+                            <button type="button" class="btn-sm green" data-ip="${esc(d.ip)}" data-model="${esc(d.model || '')}" onclick="pickScannedIp(this.dataset.ip, this.dataset.model)">➕ Chọn IP này</button>
                         </div>
                     `).join('');
                 }
@@ -3518,7 +3627,7 @@
 
             document.getElementById('stModeSel').value = mode;
             document.getElementById('stBufferMode').value = s.bufferMode || 'ram';
-            document.getElementById('stLocalPath').value = s.localPath || '/mnt/cam_hdd';
+            document.getElementById('stLocalPath').value = s.localPath || '/media/tbv_nvr';
             document.getElementById('stSegSec').value = String(s.segmentSeconds || 60);
             document.getElementById('stMaxDays').value = s.maxDays ?? 30;
             document.getElementById('stMaxGb').value = s.maxGb ?? 400;
@@ -3563,7 +3672,7 @@
                     ok: true,
                     writable: true,
                     disk: lq.disk,
-                    target: s.localPath || '/mnt/cam_hdd',
+                    target: s.localPath || '/media/tbv_nvr',
                     checkedAt: nvrState.now?.timeStr || ''
                 });
             }
@@ -3704,7 +3813,7 @@
 
         function openAiBannerPreview() {
             if (!activeAiBannerEvt || !activeAiBannerEvt.imageUrl) return;
-            openAiImagePreview(activeAiBannerEvt.imageUrl, `${activeAiBannerEvt.camName} · ${activeAiBannerEvt.timeLabel}`);
+            openAiImagePreview(nvrUrl(activeAiBannerEvt.imageUrl), `${activeAiBannerEvt.camName} · ${activeAiBannerEvt.timeLabel}`);
         }
 
         function jumpToAiBannerEvent() {
@@ -3736,7 +3845,7 @@
             if (title) title.innerText = `🚨 ${latest.summary} (${latest.topScore || 0}%)`;
             if (meta) meta.innerText = `📷 ${latest.camName} · ${latest.timeLabel}`;
             if (img) {
-                if (latest.imageUrl) { img.src = latest.imageUrl; img.style.display = 'block'; }
+                if (latest.imageUrl) { img.src = nvrUrl(latest.imageUrl); img.style.display = 'block'; }
                 else img.style.display = 'none';
             }
             if (el) el.classList.add('open');
@@ -3774,7 +3883,7 @@
                     ? '<div><b style="color:var(--green);">⚡ GPU Intel VAAPI: Luôn bật tự động</b></div><div style="font-size:11px; color:var(--muted); margin-top:2px;">(Live + Xem lại + Ghép H.264 — độc lập với AI)</div>'
                     : '<div><span style="color:var(--muted);">GPU VAAPI: Không phát hiện (đang chạy CPU)</span></div>';
                 const aiLine = !st.envReady
-                    ? '<b style="color:var(--red);">⚠️ Chưa thấy /opt/tbv-ai, model yolov8n.onnx hoặc nvr_ai_worker.py</b>'
+                    ? '<b style="color:var(--red);">⚠️ Chưa thấy môi trường Python AI, model yolov8n.onnx hoặc nvr_ai_worker.py</b>'
                     : (st.enabled
                         ? `<b style="color:var(--green);">🧠 AI YOLOv8n: ${st.running ? 'Đang chạy' : 'Đang khởi động'}</b> (${st.activeCamCount} cam${st.lastInferMs ? ` · ${st.lastInferMs}ms/khung` : ''}${st.inSchedule ? '' : ' · Ngoài khung giờ'})`
                         : '<span style="color:var(--muted);">🧠 AI YOLOv8n: Sẵn sàng (đang tắt — 0% CPU)</span>');
@@ -3817,8 +3926,10 @@
         }
 
         function openAiImagePreview(imgUrl, titleTxt = 'Ảnh sự kiện AI') {
+            if (currentSnapUrl && String(currentSnapUrl).startsWith('blob:')) { try { URL.revokeObjectURL(currentSnapUrl); } catch (_) {} }
+            const resolvedUrl = nvrUrl(imgUrl);
             currentSnapBlob = null;
-            currentSnapUrl = imgUrl;
+            currentSnapUrl = resolvedUrl;
             currentSnapFileName = `TBV_AI_${Date.now()}.jpg`;
             const modal = document.getElementById('snapModal');
             const img = document.getElementById('snapPreviewImg');
@@ -3828,11 +3939,11 @@
             const btnDl = document.getElementById('btnSnapDownload');
             if (titleEl) titleEl.innerHTML = `<i class="fa-solid fa-brain" style="color:var(--orange);"></i> ${esc(titleTxt)}`;
             if (ld) ld.style.display = 'none';
-            if (img) { img.src = imgUrl; img.style.display = 'block'; }
+            if (img) { img.src = resolvedUrl; img.style.display = 'block'; }
             if (btnSave) btnSave.disabled = true;
             if (btnDl) btnDl.disabled = false;
             if (modal) modal.classList.add('open');
-            fetch(imgUrl, { headers: getNvrAuthHeaders() })
+            fetch(resolvedUrl, { headers: getNvrAuthHeaders() })
                 .then(r => r.ok ? r.blob() : null)
                 .then(b => {
                     if (b) {
@@ -3856,23 +3967,26 @@
                     box.innerHTML = `<div style="font-size:11.5px; color:var(--muted); padding:8px 0;">${camFilter ? 'Camera này chưa có sự kiện AI nào.' : 'Chưa có sự kiện AI nào được ghi nhận.'}</div>`;
                     return;
                 }
-                box.innerHTML = evs.map(e => `
+                box.innerHTML = evs.map(e => {
+                    const imgU = e.imageUrl ? nvrUrl(e.imageUrl) : '';
+                    return `
                     <div class="ai-evt-item">
-                        ${e.imageUrl ? `<img class="ai-evt-thumb" src="${esc(e.imageUrl)}" onclick="openAiImagePreview('${esc(e.imageUrl)}', '${esc(e.camName + ' · ' + e.timeLabel)}')" alt="AI">` : ''}
+                        ${imgU ? `<img class="ai-evt-thumb" src="${esc(imgU)}" data-url="${esc(imgU)}" data-title="${esc(e.camName + ' · ' + e.timeLabel)}" onclick="openAiImagePreview(this.dataset.url, this.dataset.title)" alt="AI">` : ''}
                         <div class="ai-evt-info">
                             <div class="ai-evt-title">🚨 ${esc(e.summary)} <span style="color:var(--orange); font-weight:700;">(${e.topScore}%)</span></div>
                             <div class="ai-evt-meta">📷 ${esc(e.camName)} · ${fmtIsoToDmy(e.dateStr)} ${esc(e.timeLabel)}</div>
                         </div>
-                        <button type="button" class="ipb-btn-xs green" onclick="jumpToAiPlayback('${esc(e.camId)}', '${esc(e.dateStr)}', ${Number(e.startSec || 0)})" title="Xem lại đoạn video này">▶ Xem</button>
+                        <button type="button" class="ipb-btn-xs green" data-cid="${esc(e.camId)}" data-date="${esc(e.dateStr)}" data-sec="${Number(e.startSec || 0)}" onclick="jumpToAiPlayback(this.dataset.cid, this.dataset.date, Number(this.dataset.sec))" title="Xem lại đoạn video này">▶ Xem</button>
                     </div>
-                `).join('');
+                `;
+                }).join('');
             } catch (_) {
                 box.innerHTML = '<div style="font-size:11.5px; color:var(--red);">Không tải được nhật ký AI.</div>';
             }
         }
 
         async function jumpToAiPlayback(camId, dateStr, targetSec) {
-            switchTab('playback');
+            switchTab('playback', { skipAutoLoad: true });
             const sel = document.getElementById('pbCamSel');
             if (sel) sel.value = camId;
             setDatePillValue('pbDateInp', dateStr);
@@ -4071,8 +4185,11 @@
             showToast(r.message);
             if (r.syncState) renderSmbSyncProgress(r.syncState);
             clearInterval(smbSyncPollTimer);
+            let smbErrs = 0;
             smbSyncPollTimer = setInterval(async () => {
                 const sr = await apiNvr('/smb/sync-status');
+                if (!sr || !sr.syncState) { if (++smbErrs >= 5) clearInterval(smbSyncPollTimer); return; }
+                smbErrs = 0;
                 if (sr && sr.syncState) {
                     renderSmbSyncProgress(sr.syncState);
                     if (!sr.syncState.running) {
@@ -4222,7 +4339,7 @@
             const btn = document.getElementById('btnCheckLocal');
             const badge = document.getElementById('localCheckBadge');
             if (!p) {
-                renderLocalCheckBox({ ok: false, message: 'Vui lòng nhập đường dẫn thư mục ổ cứng (VD: /mnt/cam_hdd)!' });
+                renderLocalCheckBox({ ok: false, message: 'Vui lòng nhập đường dẫn thư mục ổ cứng (VD: /media/tbv_nvr)!' });
                 return;
             }
             if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang kiểm tra...'; }
@@ -4353,7 +4470,10 @@
             document.getElementById('gdDeviceCodeBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
             const intervalMs = Math.max(4000, (r.interval || 5) * 1000);
+            clearInterval(gdPollTimer);
+            const gdDeadline = Date.now() + 10 * 60 * 1000;
             gdPollTimer = setInterval(async () => {
+                if (Date.now() > gdDeadline) { clearInterval(gdPollTimer); return; }
                 try {
                     const pr = await apiNvr('/gdrive/device-poll', 'POST', {});
                     if (pr.connected) {
@@ -4443,8 +4563,11 @@
             showToast(r.message);
             if (r.syncState) renderDriveSyncProgress(r.syncState);
             clearInterval(gdSyncPollTimer);
+            let gdErrs = 0;
             gdSyncPollTimer = setInterval(async () => {
                 const sr = await apiNvr('/gdrive/sync-status');
+                if (!sr || !sr.syncState) { if (++gdErrs >= 5) clearInterval(gdSyncPollTimer); return; }
+                gdErrs = 0;
                 if (sr && sr.syncState) {
                     renderDriveSyncProgress(sr.syncState);
                     if (!sr.syncState.running) {
@@ -4702,7 +4825,7 @@
                             ? `${fmtCompactCap(sys.disk.usedBytes)}/${fmtCompactCap(sys.disk.totalBytes)}`
                             : '--';
                         document.getElementById('stHdd').style.color = '#fff';
-                        document.getElementById('barHdd').style.width = (sys.disk.percent || 0) + '%';
+                        document.getElementById('barHdd').style.width = (hasD ? (sys.disk.percent || 0) : 0) + '%';
                         hddShort = `Nháp: ${bmTxt}`;
                     }
                 } else {
@@ -4718,7 +4841,7 @@
                 const dq = data.driveQueue || {};
                 if (driveSubEl) driveSubEl.style.color = extIsOffline ? '#fda4af' : '';
                 if (gd.connected && dq.quota && dq.quota.limitBytes > 0) {
-                    const pct = Math.round((dq.quota.usedBytes / dq.quota.limitBytes) * 100);
+                    const pct = Math.max(0, Math.min(100, Math.round((dq.quota.usedBytes / dq.quota.limitBytes) * 100)));
                     document.getElementById('stDrive').innerText = gd.enabled
                         ? `${fmtCompactCap(dq.quota.usedBytes)}/${fmtCompactCap(dq.quota.limitBytes)}`
                         : 'TẮT';
@@ -4767,6 +4890,7 @@
         }
 
         function tickClock() {
+            if (document.hidden) return;
             const el = document.getElementById('nvrClock');
             if (!el) return;
             const d = new Date();
@@ -4777,22 +4901,34 @@
         setInterval(tickClock, 1000);
 
         window.addEventListener('pagehide', () => {
+            clearInterval(expPollTimer);
+            clearInterval(smbSyncPollTimer);
+            clearInterval(gdSyncPollTimer);
+            clearInterval(gdPollTimer);
             stopPlaybackPlayer(false);
             destroyAllLivePlayers();
             notifyStopLiveHls([]);
+        });
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                destroyAllLivePlayers();
+                notifyStopLiveHls([]);
+            } else if (currentTab === 'live' && nvrState) {
+                renderLiveGrid();
+            }
         });
 
         (async function init() {
             await ensureAuthCookie();
             await refreshAllStatus(false);
-            renderLiveGrid();
+            if (!nvrState || !(nvrState.config?.cameras?.length)) renderLiveGrid();
             setInterval(() => { if (!document.hidden) refreshAllStatus(false); }, 10000);
         })();
     </script>
 
     <!-- Modal Vẽ Vùng Báo Động (Zone / ROI) -->
     <div id="aiZoneModal" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(2,6,23,0.88); backdrop-filter:blur(4px); align-items:center; justify-content:center; padding:12px;">
-        <div style="width:100%; max-width:720px; background:#0f172a; border:1px solid rgba(56,189,248,0.4); border-radius:14px; padding:14px; color:#f8fafc; max-height:92vh; overflow-y:auto;">
+        <div style="width:100%; max-width:720px; background:#0f172a; border:1px solid rgba(56,189,248,0.4); border-radius:14px; padding:14px; color:#f8fafc; max-height:92dvh; overflow-y:auto;">
             <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
                 <div style="font-size:14px; font-weight:800; color:#7dd3fc;"><i class="fa-solid fa-draw-polygon"></i> Vẽ Vùng Báo Động (Zone / ROI)</div>
                 <button type="button" onclick="closeAiZoneModal()" style="background:rgba(239,68,68,0.18); color:#fca5a5; border:1px solid rgba(239,68,68,0.4); border-radius:8px; padding:4px 10px; cursor:pointer; font-weight:700;">✕ Đóng</button>
@@ -4862,11 +4998,11 @@
             grid.innerHTML = aiFacesCache.map(f => `
                 <div style="background:rgba(30,41,59,0.85); border:1px solid rgba(148,163,184,0.22); border-radius:10px; overflow:hidden; display:flex; flex-direction:column;">
                     <div style="width:100%; aspect-ratio:1/1; background:#020617; overflow:hidden;">
-                        <img src="${esc(f.imageUrl)}" alt="${esc(f.name)}" style="width:100%; height:100%; object-fit:cover; display:block;" loading="lazy">
+                        <img src="${esc(nvrUrl(f.imageUrl))}" alt="${esc(f.name)}" style="width:100%; height:100%; object-fit:cover; display:block;" loading="lazy">
                     </div>
                     <div style="padding:6px; display:flex; align-items:center; justify-content:space-between; gap:4px;">
                         <span style="font-size:11px; font-weight:700; color:#f8fafc; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${esc(f.name)}">${esc(f.name)}</span>
-                        <button type="button" onclick="deleteAiFace('${esc(f.id)}', '${esc(f.name)}')" title="Xóa ảnh này" style="background:rgba(239,68,68,0.18); color:#fca5a5; border:1px solid rgba(239,68,68,0.35); border-radius:6px; padding:2px 6px; font-size:10px; cursor:pointer; flex-shrink:0;">✕</button>
+                        <button type="button" data-id="${esc(f.id)}" data-name="${esc(f.name)}" onclick="deleteAiFace(this.dataset.id, this.dataset.name)" title="Xóa ảnh này" style="background:rgba(239,68,68,0.18); color:#fca5a5; border:1px solid rgba(239,68,68,0.35); border-radius:6px; padding:2px 6px; font-size:10px; cursor:pointer; flex-shrink:0;">✕</button>
                     </div>
                 </div>
             `).join('');
@@ -5056,6 +5192,31 @@
                 showToast((r && r.message) || 'Lỗi lưu vùng báo động!', true);
             }
         }
+    </script>
+    <script>
+        function syncTbvLightFlag() {
+            let isL = false;
+            try {
+                const root = document.documentElement;
+                const dt = (root.getAttribute('data-theme') || document.body?.getAttribute('data-theme') || '').toLowerCase();
+                if (dt === 'light' || root.classList.contains('light') || root.classList.contains('theme-light') || document.body?.classList.contains('light') || document.body?.classList.contains('light-theme')) {
+                    isL = true;
+                } else if (document.body) {
+                    const bg = getComputedStyle(document.body).backgroundColor || '';
+                    const m = bg.match(/\d+/g);
+                    if (m && m.length >= 3) {
+                        const lum = (0.299 * Number(m[0]) + 0.587 * Number(m[1]) + 0.114 * Number(m[2]));
+                        if (lum > 140) isL = true;
+                    }
+                }
+            } catch (_) {}
+            document.documentElement.classList.toggle('tbv-is-light', isL);
+        }
+        syncTbvLightFlag();
+        window.addEventListener('load', syncTbvLightFlag);
+        try {
+            new MutationObserver(syncTbvLightFlag).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+        } catch (_) {}
     </script>
 </body>
 </html>

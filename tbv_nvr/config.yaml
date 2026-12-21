@@ -1,5 +1,5 @@
 name: "TBV NVR AI"
-version: "3.0.1"
+version: "3.0.2"
 slug: "tbv_nvr"
 description: "Đầu ghi Camera NVR chuyên nghiệp & AI v3.0: Live go2rtc, ghi 24/7, AI Nhận diện Người/Xe/Thú, Vùng báo động (Zone/ROI), Khuôn mặt Người nhà/Người lạ, Cảnh báo Lảng vảng, lưu ổ cứng/NAS SMB/Google Drive & Telegram"
 url: "https://github.com/Tanbovo/tbv-ha-addons"

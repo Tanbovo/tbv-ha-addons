@@ -1,4 +1,4 @@
-# TBV NVR AI (`v3.0.1`)
+# TBV NVR AI (`v3.0.2`)
 
 Đầu ghi hình Camera NVR độc lập tích hợp AI nhận diện cục bộ dành cho Home Assistant (hỗ trợ cả **Ingress trên thanh bên** lẫn truy cập trực tiếp qua cổng `3033`).
 

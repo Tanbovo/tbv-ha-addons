@@ -59,7 +59,33 @@ fi
 
 echo "[TBV NVR] Starting go2rtc on :${GO2RTC_API_PORT} / RTSP :${GO2RTC_RTSP_PORT}..."
 /usr/local/bin/go2rtc -config "$GO2RTC_CFG" &
+GO2RTC_PID=$!
 sleep 1
 
-echo "[TBV NVR] Starting TBV NVR AI v3.0.0 on 0.0.0.0:${NVR_PORT} (Data: ${NVR_DATA_DIR}, Rec: ${NVR_REC_DIR})..."
-exec node /app/nvr_server.js
+echo "[TBV NVR] Starting TBV NVR AI v3.0.2 on 0.0.0.0:${NVR_PORT} (Data: ${NVR_DATA_DIR}, Rec: ${NVR_REC_DIR})..."
+node /app/nvr_server.js &
+NODE_PID=$!
+
+STOPPING=0
+cleanup() {
+    STOPPING=1
+    echo "[TBV NVR] Stopping TBV NVR AI & go2rtc gracefully..."
+    kill -TERM "$NODE_PID" 2>/dev/null || true
+    kill -TERM "$GO2RTC_PID" 2>/dev/null || true
+    wait "$NODE_PID" 2>/dev/null || true
+    wait "$GO2RTC_PID" 2>/dev/null || true
+    exit 0
+}
+trap cleanup TERM INT
+
+set +e
+wait -n "$NODE_PID" "$GO2RTC_PID"
+EXIT_CODE=$?
+set -e
+if [ "$STOPPING" -eq 0 ]; then
+    echo "[TBV NVR] Child process exited (code ${EXIT_CODE}) — shutting down remaining process..."
+    kill -TERM "$NODE_PID" "$GO2RTC_PID" 2>/dev/null || true
+    wait "$NODE_PID" 2>/dev/null || true
+    wait "$GO2RTC_PID" 2>/dev/null || true
+    exit "${EXIT_CODE:-1}"
+fi

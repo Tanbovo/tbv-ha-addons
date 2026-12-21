@@ -5,7 +5,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-        nodejs ffmpeg curl ca-certificates smbclient cifs-utils && \
+        nodejs ffmpeg curl ca-certificates smbclient && \
     ARCH="$(dpkg --print-architecture)" && \
     if [ "$ARCH" = "amd64" ]; then \
         apt-get install -y --no-install-recommends intel-media-va-driver vainfo || true; \
