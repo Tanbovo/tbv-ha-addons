@@ -10,7 +10,7 @@ RUN apt-get update && \
 
 WORKDIR /app
 COPY drive_sync.py /app/drive_sync.py
-COPY index.html /app/index.html
+COPY tbv_drive_sync.html /app/tbv_drive_sync.html
 
 EXPOSE 8098
 CMD ["python3", "/app/drive_sync.py"]

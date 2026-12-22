@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TBV Media v2.5.0 — Unified Media Center
+"""TBV Media v2.5.1 — Unified Media Center
 Runs identically as:
   - Home Assistant Add-on (auto-detected via SUPERVISOR_TOKEN, port 8099, Ingress)
   - Standalone Server on LXC 102 / Linux (port 8097, Nginx auth_request multi-user isolation)
@@ -14,6 +14,7 @@ import re
 import shutil
 import socket
 import time
+import datetime as _dt
 import subprocess
 import unicodedata
 from datetime import datetime, timezone
@@ -28,9 +29,9 @@ IS_HA_ADDON = bool(SUPERVISOR_TOKEN)
 if IS_HA_ADDON:
     DATA_DIR = "/data"
     PORT = int(os.environ.get("TBV_MEDIA_PORT", "8099"))
-    STATIC_INDEX = "/app/static/index.html"
+    STATIC_INDEX = "/app/static/tbv-media.html"
     if not os.path.isfile(STATIC_INDEX):
-        STATIC_INDEX = "/app/static/tbv-media.html"
+        STATIC_INDEX = "/app/static/index.html"
 else:
     DATA_DIR = os.environ.get("TBV_MEDIA_DATA", os.path.join(BASE_DIR, "data"))
     PORT = int(os.environ.get("TBV_MEDIA_PORT", "8097"))
@@ -48,6 +49,10 @@ else:
 OPTIONS_FILE = os.path.join(DATA_DIR, "options.json")
 STATE_FILE = os.path.join(DATA_DIR, "tbv_media_state.json")
 LEGACY_MUSIC_STATE = os.path.join(DATA_DIR, "tbv_music_state.json")
+HISTORY_FILE = os.path.join(DATA_DIR, "tbv_media_history.json")
+_HISTORY_MAX_DAYS = 30
+_HISTORY_MAX_ITEMS = 1500
+_VN_TZ = _dt.timezone(_dt.timedelta(hours=7))
 
 AUDIO_EXTS = (".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma", ".dsf", ".dff", ".ape", ".wv", ".aiff", ".aif")
 VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi")
@@ -138,7 +143,6 @@ def load_options():
         "mpd_35_port": 6600,
         "mpd_bt_host": "",
         "mpd_bt_port": 6600,
-        "eq_key": "",
         "audio_bitrate": "192k",
         "local_media_dir": "/mnt/Nas" if os.path.isdir("/mnt/Nas") else "",
         "smb_host": "",
@@ -471,13 +475,14 @@ async def ytdlp_search(query, limit=16):
             "views": views,
             "thumb": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
         })
+    if len(FEED_CACHE) > 100:
+        for _k, _ in sorted(FEED_CACHE.items(), key=lambda kv: kv[1][1])[:40]:
+            FEED_CACHE.pop(_k, None)
     FEED_CACHE[cache_key] = (results, now)
     return results
 
 
 async def resolve_yt_url(vid, mode="audio"):
-    if not _is_valid_yt_vid(vid):
-        raise RuntimeError("Invalid YouTube video ID")
     key = (mode, vid)
     now = time.time()
     cached = STREAM_CACHE.get(key)
@@ -1415,46 +1420,505 @@ async def _stream_audio_ytdlp_pipe(request, vid, with_clients=True):
     return resp
 
 
+_HTTP_SESSION = None
+_PREFETCH_GEN = 0
+_PREFETCH_QUEUE = []
+_PREFETCH_EVENT = None
+_PREFETCH_TASKS = []
+_PREFETCH_STATUS = {}
+_USER_ACTIVE_RESOLVES = 0
+_USER_IDLE_EVENT = None
+_STREAM_CACHE_TTL = 3600
+
+
+def _get_http_session():
+    global _HTTP_SESSION
+    if _HTTP_SESSION is None or _HTTP_SESSION.closed:
+        connector = TCPConnector(
+            family=socket.AF_INET,
+            limit=36,
+            limit_per_host=12,
+            ttl_dns_cache=300,
+            keepalive_timeout=45,
+        )
+        _HTTP_SESSION = ClientSession(
+            connector=connector,
+            timeout=ClientTimeout(total=None, sock_connect=12, sock_read=60),
+        )
+    return _HTTP_SESSION
+
+
+def _is_info_fresh(entry, ttl=_STREAM_CACHE_TTL):
+    return bool(entry and (time.time() - entry[1] < ttl))
+
+
+async def _probe_direct_url(url, headers=None, timeout_sec=5.0):
+    if not url:
+        return (False, 0, None)
+    sess = _get_http_session()
+    req_headers = dict(headers or {})
+    req_headers["Range"] = "bytes=0-1"
+    try:
+        t = ClientTimeout(total=timeout_sec, sock_connect=min(4.0, timeout_sec), sock_read=timeout_sec)
+        async with sess.get(url, headers=req_headers, timeout=t) as resp:
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            if resp.status in (200, 206) and not ctype.startswith(("text/", "application/vnd.apple.mpegurl", "application/x-mpegurl")):
+                total_len = None
+                cr = resp.headers.get("Content-Range", "")
+                if "/" in cr:
+                    tot = cr.rsplit("/", 1)[-1].strip()
+                    if tot.isdigit():
+                        total_len = tot
+                elif resp.status == 200 and (resp.headers.get("Content-Length") or "").isdigit():
+                    total_len = resp.headers.get("Content-Length")
+                return (True, resp.status, total_len)
+            return (False, resp.status, None)
+    except Exception:
+        return (False, 0, None)
+
+
+async def _verify_info_streams(info, check_video=True):
+    if not isinstance(info, dict):
+        return False
+    audio_ok = bool(info.get("verified_audio"))
+    if not audio_ok:
+        a_cands = list(info.get("dash_a_cands") or [])
+        if not a_cands and info.get("dash_a"):
+            a_cands = [{"url": info["dash_a"], "headers": info.get("dash_a_headers") or {}, "aac": bool(info.get("dash_a_aac")), "fid": ""}]
+        for cand in a_cands[:4]:
+            if not cand.get("aac"):
+                continue
+            ok, st, clen = await _probe_direct_url(cand.get("url"), cand.get("headers"), timeout_sec=4.5)
+            if ok:
+                info["verified_audio"] = {
+                    "url": cand["url"],
+                    "headers": cand.get("headers") or {},
+                    "content_length": clen,
+                    "fid": cand.get("fid", ""),
+                }
+                info["dash_a"] = cand["url"]
+                info["dash_a_headers"] = cand.get("headers") or {}
+                info["dash_a_aac"] = True
+                audio_ok = True
+                break
+
+    if check_video and not info.get("verified_prog") and not info.get("prog_dead"):
+        p_cands = list(info.get("prog_cands") or [])
+        if not p_cands and info.get("prog"):
+            p_cands = [info["prog"]]
+        saw_prog_dead = False
+        for pc in p_cands[:2]:
+            ok, st, clen = await _probe_direct_url(pc.get("url"), pc.get("headers"), timeout_sec=4.0)
+            if ok:
+                info["verified_prog"] = {
+                    "url": pc["url"],
+                    "headers": pc.get("headers") or {},
+                    "content_length": clen,
+                    "fid": pc.get("fid", ""),
+                }
+                info["prog"] = pc
+                saw_prog_dead = False
+                break
+            if st in (403, 410):
+                saw_prog_dead = True
+        if saw_prog_dead and not info.get("verified_prog"):
+            info["prog_dead"] = True
+    return audio_ok
+
+
+_PREFETCH_INFLIGHT = {}
+
+
+async def _resolve_and_verify_yt(vid, force_refresh=False, check_video=True, is_user=False):
+    global _USER_ACTIVE_RESOLVES
+    if is_user:
+        _USER_ACTIVE_RESOLVES += 1
+        if _USER_IDLE_EVENT is not None:
+            _USER_IDLE_EVENT.clear()
+        for _pv, _pt in list(_PREFETCH_INFLIGHT.items()):
+            if _pv != vid and _pt and not _pt.done():
+                _pt.cancel()
+    try:
+        cached = STREAM_CACHE.get(("vid_info", vid))
+        if not force_refresh and _is_info_fresh(cached) and cached[0].get("verified_audio"):
+            _PREFETCH_STATUS[vid] = {"state": "ready", "ts": time.time(), "audio_ok": True, "video_ok": bool(cached[0].get("verified_prog") or cached[0].get("dash_v") or cached[0].get("hls_v"))}
+            return cached[0]
+
+        profiles = ("default", "android_vr", "mweb")
+        last_info = None
+        for idx, prof in enumerate(profiles):
+            try:
+                info = await resolve_yt_video_info(
+                    vid,
+                    force_refresh=(force_refresh or idx > 0),
+                    client_order=(prof,),
+                )
+            except Exception as e:
+                if idx == len(profiles) - 1 and last_info is None:
+                    raise e
+                continue
+            last_info = info
+            if await _verify_info_streams(info, check_video=check_video):
+                STREAM_CACHE[("vid_info", vid)] = (info, time.time())
+                _PREFETCH_STATUS[vid] = {
+                    "state": "ready",
+                    "ts": time.time(),
+                    "audio_ok": True,
+                    "video_ok": bool(info.get("verified_prog") or info.get("dash_v") or info.get("hls_v")),
+                }
+                return info
+            print(f"[TBV Media] Probe 403/fail ({vid}, profile={prof}), trying next client...", flush=True)
+
+        if last_info is not None:
+            STREAM_CACHE[("vid_info", vid)] = (last_info, time.time())
+            _PREFETCH_STATUS[vid] = {
+                "state": "fallback",
+                "ts": time.time(),
+                "audio_ok": False,
+                "video_ok": bool(last_info.get("verified_prog") or last_info.get("dash_v") or last_info.get("hls_v")),
+            }
+            return last_info
+        _PREFETCH_STATUS[vid] = {"state": "error", "ts": time.time(), "audio_ok": False, "video_ok": False}
+        raise RuntimeError(f"Unable to resolve {vid}")
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        _PREFETCH_STATUS[vid] = {"state": "error", "ts": time.time(), "audio_ok": False, "video_ok": False}
+        raise
+    finally:
+        if is_user:
+            _USER_ACTIVE_RESOLVES = max(0, _USER_ACTIVE_RESOLVES - 1)
+            if _USER_ACTIVE_RESOLVES == 0 and _USER_IDLE_EVENT is not None:
+                _USER_IDLE_EVENT.set()
+
+
+def _schedule_prefetch(vids, replace=True):
+    global _PREFETCH_GEN
+    clean = []
+    seen = set()
+    for v in (vids or []):
+        sv = re.sub(r"[^A-Za-z0-9_-]", "", str(v or ""))
+        if not sv or len(sv) < 6 or sv in seen:
+            continue
+        seen.add(sv)
+        clean.append(sv)
+        if len(clean) >= 16:
+            break
+    if not clean:
+        return {}
+
+    now = time.time()
+    if replace:
+        _PREFETCH_GEN += 1
+        _PREFETCH_QUEUE.clear()
+    gen = _PREFETCH_GEN
+    existing_in_q = {v for _, v in _PREFETCH_QUEUE}
+    statuses = {}
+    for vid in clean:
+        ce = STREAM_CACHE.get(("vid_info", vid))
+        if _is_info_fresh(ce) and ce[0].get("verified_audio"):
+            st = {"state": "ready", "ts": ce[1], "audio_ok": True, "video_ok": bool(ce[0].get("verified_prog") or ce[0].get("dash_v") or ce[0].get("hls_v"))}
+            _PREFETCH_STATUS[vid] = st
+            statuses[vid] = st["state"]
+            continue
+        cur_st = _PREFETCH_STATUS.get(vid)
+        _ttl_st = 60 if (cur_st and cur_st.get("state") == "error") else 300
+        if cur_st and cur_st.get("state") in ("ready", "fallback", "error") and (now - cur_st.get("ts", 0) < _ttl_st):
+            statuses[vid] = cur_st["state"]
+            continue
+        if vid not in existing_in_q:
+            _PREFETCH_QUEUE.append((gen, vid))
+            existing_in_q.add(vid)
+            if not (cur_st and cur_st.get("state") == "checking"):
+                _PREFETCH_STATUS[vid] = {"state": "queued", "ts": now, "audio_ok": False, "video_ok": False}
+        statuses[vid] = _PREFETCH_STATUS.get(vid, {}).get("state", "queued")
+
+    if len(_PREFETCH_STATUS) > 500:
+        oldest = sorted(_PREFETCH_STATUS.items(), key=lambda kv: kv[1].get("ts", 0))[:200]
+        for k, _ in oldest:
+            _PREFETCH_STATUS.pop(k, None)
+    if _PREFETCH_EVENT is not None and _PREFETCH_QUEUE:
+        _PREFETCH_EVENT.set()
+    return statuses
+
+
+async def _prefetch_worker_loop(worker_id):
+    global _PREFETCH_EVENT, _USER_IDLE_EVENT
+    while True:
+        try:
+            if not _PREFETCH_QUEUE:
+                if _PREFETCH_EVENT is not None:
+                    _PREFETCH_EVENT.clear()
+                    await _PREFETCH_EVENT.wait()
+                else:
+                    await asyncio.sleep(0.5)
+                continue
+            if _USER_ACTIVE_RESOLVES > 0 and _USER_IDLE_EVENT is not None:
+                await _USER_IDLE_EVENT.wait()
+                continue
+            gen, vid = _PREFETCH_QUEUE.pop(0)
+            if gen != _PREFETCH_GEN:
+                continue
+            ce = STREAM_CACHE.get(("vid_info", vid))
+            if _is_info_fresh(ce) and ce[0].get("verified_audio"):
+                _PREFETCH_STATUS[vid] = {"state": "ready", "ts": time.time(), "audio_ok": True, "video_ok": True}
+                continue
+            _PREFETCH_STATUS[vid] = {"state": "checking", "ts": time.time(), "audio_ok": False, "video_ok": False}
+            _pt = asyncio.create_task(_resolve_and_verify_yt(vid, force_refresh=False, check_video=True, is_user=False))
+            _PREFETCH_INFLIGHT[vid] = _pt
+            try:
+                await _pt
+            except asyncio.CancelledError:
+                if not _pt.cancelled():
+                    _pt.cancel()
+                    raise
+                if gen == _PREFETCH_GEN:
+                    _PREFETCH_QUEUE.insert(0, (gen, vid))
+                    _PREFETCH_STATUS[vid] = {"state": "queued", "ts": time.time(), "audio_ok": False, "video_ok": False}
+            except Exception as e:
+                print(f"[TBV Media] Prefetch[{worker_id}] fail ({vid}): {str(e)[:140]}", flush=True)
+            finally:
+                if _PREFETCH_INFLIGHT.get(vid) is _pt:
+                    _PREFETCH_INFLIGHT.pop(vid, None)
+            await asyncio.sleep(0.15)
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            await asyncio.sleep(1.0)
+
+
+async def handle_prefetch(request):
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"success": False, "message": "Invalid JSON"}, status=400)
+    ids = body.get("ids") if isinstance(body, dict) else []
+    replace = bool(body.get("replace", True)) if isinstance(body, dict) else True
+    statuses = _schedule_prefetch(ids, replace=replace)
+    return web.json_response({"success": True, "statuses": statuses})
+
+
+
+def _history_file_for(is_admin, user_key):
+    if is_admin: return HISTORY_FILE
+    su = re.sub(r"[^a-z0-9_-]", "_", str(user_key or "guest").lower())[:40]
+    return os.path.join(DATA_DIR, f"tbv_media_history_{su}.json")
+
+def _save_history_items(items, hfile=HISTORY_FILE):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    tmp = hfile + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(items[:_HISTORY_MAX_ITEMS], f, ensure_ascii=False)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, hfile)
+
+def _load_history_items(hfile=HISTORY_FILE):
+    cutoff = time.time() - (_HISTORY_MAX_DAYS * 86400)
+    raw = []
+    if os.path.isfile(hfile):
+        try:
+            with open(hfile, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list): raw = data
+        except Exception:
+            raw = []
+    cl = [x for x in raw if isinstance(x, dict) and float(x.get("played_at") or 0) >= cutoff]
+    cl.sort(key=lambda x: float(x.get("played_at") or 0), reverse=True)
+    cl = cl[:_HISTORY_MAX_ITEMS]
+    if len(cl) != len(raw): _save_history_items(cl, hfile)
+    return cl
+
+async def handle_history_get(request):
+    _adm, _uk = get_req_auth(request)
+    _hf = _history_file_for(_adm, _uk)
+    items = _load_history_items(_hf)
+    now_vn = _dt.datetime.now(_VN_TZ)
+    today_s = now_vn.strftime("%Y-%m-%d")
+    min_s = (now_vn - _dt.timedelta(days=_HISTORY_MAX_DAYS - 1)).strftime("%Y-%m-%d")
+    dc = {}
+    for it in items:
+        d = str(it.get("date_vn") or "")
+        if d: dc[d] = dc.get(d, 0) + 1
+    dates = [{"date": d, "count": c} for d, c in sorted(dc.items(), reverse=True)]
+    rd = (request.query.get("date") or "all").strip()
+    q = (request.query.get("q") or "").strip().lower()
+    fl = items
+    if rd and rd != "all": fl = [x for x in fl if x.get("date_vn") == rd]
+    if q: fl = [x for x in fl if q in str(x.get("title") or "").lower() or q in str(x.get("channel") or "").lower()]
+    return web.json_response({"success": True, "today": today_s, "min_date": min_s, "selected_date": rd, "total": len(items), "dates": dates, "items": fl[:400]})
+
+async def handle_history_add(request):
+    try: body = await request.json()
+    except Exception: return web.json_response({"success": False}, status=400)
+    it = body.get("item") if isinstance(body, dict) else None
+    if not isinstance(it, dict) or not it.get("id"): return web.json_response({"success": False}, status=400)
+    now = time.time()
+    dt = _dt.datetime.fromtimestamp(now, _VN_TZ)
+    dvn, tvn = dt.strftime("%Y-%m-%d"), dt.strftime("%H:%M")
+    tp, iid = str(it.get("type") or "youtube")[:20], str(it.get("id"))[:300]
+    e = {"id": iid, "type": tp, "title": str(it.get("title") or iid)[:240], "channel": str(it.get("channel") or "")[:160], "thumb": str(it.get("thumb") or "")[:500], "duration": str(it.get("duration") or "")[:32], "src": str(it.get("src") or "")[:80], "play_mode": "video" if body.get("play_mode") == "video" else "audio", "played_at": int(now), "date_vn": dvn, "time_vn": tvn}
+    _adm, _uk = get_req_auth(request)
+    _hf = _history_file_for(_adm, _uk)
+    items = [x for x in _load_history_items(_hf) if not (x.get("id") == iid and x.get("type") == tp and x.get("date_vn") == dvn)]
+    items.insert(0, e)
+    _save_history_items(items, _hf)
+    return web.json_response({"success": True, "entry": e})
+
+async def handle_history_delete(request):
+    try: body = await request.json()
+    except Exception: return web.json_response({"success": False}, status=400)
+    sc = (body.get("scope") or "item") if isinstance(body, dict) else "item"
+    _adm, _uk = get_req_auth(request)
+    _hf = _history_file_for(_adm, _uk)
+    items = _load_history_items(_hf)
+    if sc == "all": items = []
+    elif sc == "date": items = [x for x in items if x.get("date_vn") != str(body.get("date") or "")]
+    else:
+        iid, tp, d = str(body.get("id") or ""), str(body.get("type") or ""), str(body.get("date") or "")
+        items = [x for x in items if not (x.get("id") == iid and x.get("type") == tp and (not d or x.get("date_vn") == d))]
+    _save_history_items(items, _hf)
+    return web.json_response({"success": True, "remaining": len(items)})
+
+
+async def handle_prefetch_status(request):
+    raw_ids = request.query.get("ids", "")
+    ids = [re.sub(r"[^A-Za-z0-9_-]", "", x) for x in raw_ids.split(",") if x.strip()][:40]
+    out = {}
+    for vid in ids:
+        if not vid:
+            continue
+        ce = STREAM_CACHE.get(("vid_info", vid))
+        if _is_info_fresh(ce) and ce[0].get("verified_audio"):
+            out[vid] = "ready"
+        else:
+            st = _PREFETCH_STATUS.get(vid)
+            out[vid] = st.get("state", "") if st else ""
+    return web.json_response({"success": True, "statuses": out})
+
+
 async def handle_stream_audio(request):
-    vid = request.match_info["vid"].replace(".mp3", "")
+    raw_vid = request.match_info["vid"]
+    want_m4a = raw_vid.lower().endswith(".m4a") or (request.query.get("client", "").strip().lower() == "browser")
+    vid = re.sub(r"\.(mp3|m4a)$", "", raw_vid, flags=re.I)
+    is_head = (request.method == "HEAD")
+
+    _ce = STREAM_CACHE.get(("vid_info", vid))
     if not _is_valid_yt_vid(vid):
         return web.Response(status=400, text="Invalid YouTube video ID")
-    # Try resolved audio candidates (HLS audio / DASH audio / Progressive) with full headers first
+    was_cached = _is_info_fresh(_ce)
+    cache_age = (time.time() - _ce[1]) if _ce else 9999.0
     try:
-        info = await resolve_yt_video_info(vid)
+        info = await _resolve_and_verify_yt(vid, force_refresh=False, check_video=False, is_user=True)
     except Exception as e:
         print(f"[TBV Media] Audio resolve error ({vid}): {e}", flush=True)
         info = None
 
+    if want_m4a and info:
+        sess = _get_http_session()
+        for attempt in range(2):
+            if attempt > 0:
+                try:
+                    info = await _resolve_and_verify_yt(vid, force_refresh=True, check_video=False, is_user=True)
+                except Exception:
+                    break
+            va = info.get("verified_audio") if info else None
+            target_url = va["url"] if va else (info.get("dash_a") if (info and info.get("dash_a_aac")) else None)
+            target_hdr = dict((va.get("headers") if va else info.get("dash_a_headers")) or {}) if info else {}
+            if not target_url:
+                break
+            if is_head and va and va.get("content_length"):
+                return web.Response(status=200, headers={
+                    "Content-Type": "audio/mp4",
+                    "Accept-Ranges": "bytes",
+                    "Content-Length": str(va["content_length"]),
+                    "Cache-Control": "no-store",
+                    **_video_cors_headers(),
+                })
+            if is_head:
+                target_hdr["Range"] = "bytes=0-0"
+            elif "Range" in request.headers:
+                target_hdr["Range"] = request.headers["Range"]
+            try:
+                async with sess.get(target_url, headers=target_hdr) as upstream:
+                    ctype = (upstream.headers.get("Content-Type") or "audio/mp4").lower()
+                    if upstream.status in (403, 410):
+                        print(f"[TBV Media] Direct M4A rejected ({upstream.status}, {ctype}) for {vid} attempt={attempt}", flush=True)
+                        if info:
+                            info.pop("verified_audio", None)
+                        if attempt == 0 and (was_cached or cache_age > 20):
+                            continue
+                        break
+                    if upstream.status in (200, 206) and not ctype.startswith(("text/", "application/vnd.apple.mpegurl", "application/x-mpegurl")):
+                        resp_headers = {
+                            "Content-Type": "audio/mp4",
+                            "Accept-Ranges": "bytes",
+                            "Cache-Control": "no-store",
+                            **_video_cors_headers(),
+                        }
+                        if is_head:
+                            cr = upstream.headers.get("Content-Range", "")
+                            if "/" in cr:
+                                total = cr.rsplit("/", 1)[-1]
+                                if total.isdigit():
+                                    resp_headers["Content-Length"] = total
+                            elif "Content-Length" in upstream.headers:
+                                resp_headers["Content-Length"] = upstream.headers["Content-Length"]
+                            return web.Response(status=200, headers=resp_headers)
+                        for h in ("Content-Length", "Content-Range"):
+                            if h in upstream.headers:
+                                resp_headers[h] = upstream.headers[h]
+                        resp = web.StreamResponse(status=upstream.status, headers=resp_headers)
+                        try:
+                            await resp.prepare(request)
+                            async for chunk in upstream.content.iter_chunked(65536):
+                                await resp.write(chunk)
+                        except (ConnectionError, ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
+                            pass
+                        return resp
+                    print(f"[TBV Media] Direct M4A unexpected ({upstream.status}, {ctype}) for {vid}", flush=True)
+                    break
+            except Exception as e:
+                print(f"[TBV Media] Direct M4A relay error ({vid}): {e}", flush=True)
+                break
+
+    if is_head:
+        return web.Response(status=200, headers={"Content-Type": "audio/mp4" if want_m4a else "audio/mpeg", **_video_cors_headers()})
+
     if info:
         audio_cands = []
+        if info.get("verified_audio"):
+            audio_cands.append((info["verified_audio"]["url"], info["verified_audio"].get("headers")))
         if info.get("dash_a"):
             audio_cands.append((info["dash_a"], info.get("dash_a_headers")))
         if info.get("hls_a"):
             audio_cands.append((info["hls_a"], info.get("hls_a_headers")))
         if info.get("hls_muxed"):
             audio_cands.append((info["hls_muxed"], info.get("hls_muxed_headers")))
-        if info.get("prog"):
+        if info.get("prog") and not info.get("prog_dead"):
             audio_cands.append((info["prog"]["url"], info["prog"].get("headers")))
-        for url_a, hdr_a in audio_cands[:2]:
+        seen_u = set()
+        dedup_cands = []
+        for u, h in audio_cands:
+            if u and u not in seen_u:
+                seen_u.add(u)
+                dedup_cands.append((u, h))
+        for url_a, hdr_a in dedup_cands[:2]:
             if _client_disconnected(request):
                 return web.Response(status=499)
             resp = await stream_ffmpeg_mp3(request, url_a, headers=hdr_a, probe_first=True)
             if resp is not None:
                 return resp
-        STREAM_CACHE.pop(("vid_info", vid), None)
 
     if _client_disconnected(request):
         return web.Response(status=499)
-    # Ultimate fallback: yt-dlp pipe -> ffmpeg mp3 (thu client con lai truoc)
-    pipe_order = (False, True) if (info and info.get("used_clients")) else (True, False)
-    for _wc in pipe_order:
+    for _wc in (False, True):
         if _client_disconnected(request):
             return web.Response(status=499)
         resp = await _stream_audio_ytdlp_pipe(request, vid, with_clients=_wc)
         if resp is not None:
             return resp
-    STREAM_CACHE.pop(("vid_info", vid), None)
+    if cache_age > 30:
+        STREAM_CACHE.pop(("vid_info", vid), None)
     return web.Response(status=502, text="Audio stream failed")
 
 
@@ -1468,13 +1932,21 @@ def _has_yt_cookies():
     return os.path.isfile(cookies_path) and os.path.getsize(cookies_path) > 0
 
 
-def _yt_dlp_base_args(with_clients=True):
+def _yt_dlp_base_args(with_clients=True, player_client=None):
     args = ["yt-dlp", "--force-ipv4", "--no-playlist", "--no-progress", "--no-warnings"]
     cookies_path = os.path.join(DATA_DIR, "cookies.txt")
     has_cookies = _has_yt_cookies()
-    if has_cookies:
+    if has_cookies and player_client != "android_vr":
         args += ["--cookies", cookies_path]
-    if with_clients:
+    if player_client == "android_vr":
+        args += ["--extractor-args", "youtube:player_client=android_vr,tv_embedded"]
+    elif player_client == "mweb":
+        args += ["--extractor-args", "youtube:player_client=mweb,web"]
+    elif player_client == "default":
+        pass
+    elif isinstance(player_client, str) and player_client:
+        args += ["--extractor-args", f"youtube:player_client={player_client}"]
+    elif with_clients:
         args += ["--extractor-args", "youtube:player_client=mweb,web"]
     pot_url = os.environ.get("BGUTIL_POT_URL", "http://127.0.0.1:4416").strip() or "http://127.0.0.1:4416"
     args += ["--extractor-args", f"youtubepot-bgutilhttp:base_url={pot_url}"]
@@ -1506,7 +1978,7 @@ _RESOLVE_LOCKS = {}
 
 async def resolve_yt_video_info(vid, force_refresh=False, client_order=None):
     if not _is_valid_yt_vid(vid):
-        raise RuntimeError("Invalid YouTube video ID")
+        return {}
     if len(_RESOLVE_LOCKS) > 500:
         for _k in [k for k, v in _RESOLVE_LOCKS.items() if not v.locked()]:
             _RESOLVE_LOCKS.pop(_k, None)
@@ -1519,32 +1991,55 @@ async def _resolve_yt_video_info_impl(vid, force_refresh=False, client_order=Non
     now = time.time()
     if not force_refresh:
         cached = STREAM_CACHE.get(key)
-        if cached and (now - cached[1] < 900):
+        if _is_info_fresh(cached):
             return cached[0]
 
     url_yt = f"https://www.youtube.com/watch?v={vid}"
     raw = None
+    fallback_raw = None
+    fallback_profile = "default"
     last_err = ""
-    used_clients = False
-    order = client_order if client_order is not None else (True, False)
-    for with_clients in order:
-        cmd = _yt_dlp_base_args(with_clients=with_clients) + ["-J", url_yt]
+    chosen_profile = "default"
+    if client_order is None:
+        order = ("default", "android_vr", "mweb")
+    else:
+        order = tuple(
+            ("mweb" if x is True else ("default" if x is False else str(x)))
+            for x in client_order
+        )
+    for prof in order:
+        cmd = _yt_dlp_base_args(with_clients=(prof == "mweb"), player_client=prof) + ["-J", url_yt]
         proc = None
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=28)
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25)
+            except asyncio.CancelledError:
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except Exception:
+                    pass
+                raise
             err_txt = stderr.decode("utf-8", errors="ignore").strip()
             out_txt = stdout.decode("utf-8", errors="ignore").strip()
             if out_txt:
                 cand = json.loads(out_txt)
                 if isinstance(cand, dict) and (cand.get("formats") or cand.get("url")):
-                    warns = [ln.strip()[:180] for ln in err_txt.splitlines() if "WARNING:" in ln and not (with_clients and "GVS PO Token" in ln)][:2]
+                    warns = [ln.strip()[:180] for ln in err_txt.splitlines() if "WARNING:" in ln and "GVS PO Token" not in ln][:2]
                     for w in warns:
                         print(f"[TBV Media] yt-dlp {w}", flush=True)
+                    fmts_cand = [f for f in (cand.get("formats") or []) if isinstance(f, dict) and str(f.get("url") or "").startswith("http")]
+                    has_audio_only = any(str(f.get("vcodec") or "none").lower() == "none" and str(f.get("acodec") or "none").lower() != "none" for f in fmts_cand)
+                    if not has_audio_only and len(order) > 1:
+                        if fallback_raw is None:
+                            fallback_raw = cand
+                            fallback_profile = prof
+                        continue
                     raw = cand
-                    used_clients = bool(with_clients)
+                    chosen_profile = prof
                     break
             err_lines = [ln.strip() for ln in err_txt.splitlines() if "ERROR:" in ln]
             err_msg = err_lines[-1][:400] if err_lines else (err_txt[-400:] or "empty json")
@@ -1560,6 +2055,9 @@ async def _resolve_yt_video_info_impl(vid, force_refresh=False, client_order=Non
                 except Exception: pass
             last_err = str(e)
 
+    if not isinstance(raw, dict) and isinstance(fallback_raw, dict):
+        raw = fallback_raw
+        chosen_profile = fallback_profile
     if not isinstance(raw, dict):
         raise RuntimeError(f"yt-dlp failed ({last_err})")
 
@@ -1576,12 +2074,9 @@ async def _resolve_yt_video_info_impl(vid, force_refresh=False, client_order=Non
         d["Accept-Encoding"] = "identity"
         return d
 
-    # 1) Progressive HTTPS MP4 (MUST have BOTH video and audio)
     prog = []
-    # 2) Separate DASH video-only & audio-only
     v_only = []
     a_only = []
-    # 3) HLS separated strictly into: muxed (video+audio), video-only, audio-only
     hls_muxed = []
     hls_v = []
     hls_a = []
@@ -1592,6 +2087,7 @@ async def _resolve_yt_video_info_impl(vid, force_refresh=False, client_order=Non
         vc = str(f.get("vcodec") or "none").lower()
         ac = str(f.get("acodec") or "none").lower()
         h = int(f.get("height") or 0)
+        fid = str(f.get("format_id") or "")
         is_hls = ("m3u8" in proto) or (".m3u8" in url) or ("manifest.googlevideo.com" in url)
 
         if not is_hls and proto in ("https", "http"):
@@ -1600,7 +2096,10 @@ async def _resolve_yt_video_info_impl(vid, force_refresh=False, client_order=Non
             elif vc != "none" and ac == "none" and h > 0 and h <= 1080:
                 v_only.append((1 if vc.startswith("avc1") else 0, 1 if h <= 720 else 0, h, f))
             elif vc == "none" and ac != "none":
-                a_only.append((1 if (ac.startswith("mp4a") or f.get("ext") == "m4a") else 0, float(f.get("abr") or 0), f))
+                is_aac = 1 if (ac.startswith("mp4a") or f.get("ext") == "m4a") else 0
+                no_drc = 0 if "drc" in fid.lower() else 1
+                no_sig = 0 if "&sig=" in url else 1
+                a_only.append((is_aac, no_sig, no_drc, float(f.get("abr") or 0), f))
         elif is_hls:
             if vc != "none" and ac != "none" and h <= 1080:
                 hls_muxed.append((1 if vc.startswith("avc1") else 0, 1 if h <= 720 else 0, h, f))
@@ -1611,25 +2110,48 @@ async def _resolve_yt_video_info_impl(vid, force_refresh=False, client_order=Non
 
     prog.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
     v_only.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
-    a_only.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    a_only.sort(key=lambda x: (x[0], x[1], x[2], x[3]), reverse=True)
     hls_muxed.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
     hls_v.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
     hls_a.sort(key=lambda x: (x[0], x[1]), reverse=True)
 
     best_v = v_only[0][3] if v_only else None
-    best_a = a_only[0][2] if a_only else None
+    best_a = a_only[0][4] if a_only else None
     best_hls_m = hls_muxed[0][3] if hls_muxed else None
     best_hls_v = hls_v[0][3] if hls_v else None
     best_hls_a = hls_a[0][2] if hls_a else None
 
+    dash_a_cands = []
+    seen_au = set()
+    for _, _, _, _, fo in a_only:
+        u = fo.get("url")
+        if not u or u in seen_au:
+            continue
+        seen_au.add(u)
+        dash_a_cands.append({
+            "url": u,
+            "headers": clean_h(fo.get("http_headers"), fo),
+            "aac": str(fo.get("acodec") or "").lower().startswith("mp4a") or fo.get("ext") == "m4a",
+            "fid": str(fo.get("format_id") or ""),
+        })
+        if len(dash_a_cands) >= 6:
+            break
+
+    prog_cands = [
+        {"url": x[3]["url"], "headers": clean_h(x[3].get("http_headers"), x[3]), "fid": x[3].get("format_id", "")}
+        for x in prog[:3]
+    ]
+
     info = {
-        "prog": {"url": prog[0][3]["url"], "headers": clean_h(prog[0][3].get("http_headers"), prog[0][3]), "fid": prog[0][3].get("format_id", "")} if prog else None,
+        "prog": prog_cands[0] if prog_cands else None,
+        "prog_cands": prog_cands,
         "dash_v": best_v["url"] if best_v else None,
         "dash_v_headers": clean_h(best_v.get("http_headers"), best_v) if best_v else clean_h(base_hdrs),
         "dash_v_avc": str((best_v or {}).get("vcodec") or "").lower().startswith("avc1"),
         "dash_a": best_a["url"] if best_a else None,
         "dash_a_headers": clean_h(best_a.get("http_headers"), best_a) if best_a else clean_h(base_hdrs),
         "dash_a_aac": str((best_a or {}).get("acodec") or "").lower().startswith("mp4a"),
+        "dash_a_cands": dash_a_cands,
         "hls_muxed": best_hls_m["url"] if best_hls_m else None,
         "hls_muxed_headers": clean_h(best_hls_m.get("http_headers"), best_hls_m) if best_hls_m else clean_h(base_hdrs),
         "hls_v": best_hls_v["url"] if best_hls_v else None,
@@ -1637,9 +2159,13 @@ async def _resolve_yt_video_info_impl(vid, force_refresh=False, client_order=Non
         "hls_v_avc": str((best_hls_v or {}).get("vcodec") or "").lower().startswith("avc1"),
         "hls_a": best_hls_a["url"] if best_hls_a else None,
         "hls_a_headers": clean_h(best_hls_a.get("http_headers"), best_hls_a) if best_hls_a else clean_h(base_hdrs),
-        "used_clients": used_clients,
+        "used_clients": (chosen_profile == "mweb"),
+        "profile": chosen_profile,
     }
-    print(f"[TBV Media] Video {vid} (client={'mweb,web' if used_clients else 'default'}): prog={info['prog']['fid'] if info['prog'] else 'NONE'}, hls_muxed={bool(info['hls_muxed'])}, hls_va={bool(info['hls_v'] and (info['hls_a'] or info['dash_a']))}, dash={bool(info['dash_v'] and info['dash_a'])}, total_fmts={len(formats)}", flush=True)
+    print(f"[TBV Media] Video {vid} (client={chosen_profile}): prog={info['prog']['fid'] if info['prog'] else 'NONE'}, hls_muxed={bool(info['hls_muxed'])}, hls_va={bool(info['hls_v'] and (info['hls_a'] or info['dash_a']))}, dash={bool(info['dash_v'] and info['dash_a'])}, a_cands={len(dash_a_cands)}, total_fmts={len(formats)}", flush=True)
+    if len(STREAM_CACHE) > 300:
+        for _k, _ in sorted(STREAM_CACHE.items(), key=lambda kv: kv[1][1])[:100]:
+            STREAM_CACHE.pop(_k, None)
     STREAM_CACHE[key] = (info, now)
     return info
 
@@ -1850,13 +2376,13 @@ async def _stream_video_ffmpeg(request, info, vid, allow_retry=True, skip_prog=F
 
 async def handle_stream_video(request):
     vid = request.match_info["vid"].replace(".mp4", "")
-    if not _is_valid_yt_vid(vid):
-        return web.Response(status=400, text="Invalid YouTube video ID")
     is_head = (request.method == "HEAD")
     _ce = STREAM_CACHE.get(("vid_info", vid))
-    was_cached = bool(_ce and (time.time() - _ce[1] < 900))
+    if not _is_valid_yt_vid(vid):
+        return web.Response(status=400, text="Invalid YouTube video ID")
+    was_cached = _is_info_fresh(_ce)
     try:
-        info = await resolve_yt_video_info(vid)
+        info = await _resolve_and_verify_yt(vid, force_refresh=False, check_video=True, is_user=True)
     except Exception as e:
         print(f"[TBV Media] Video resolve error ({vid}): {e}", flush=True)
         if not is_head:
@@ -1885,10 +2411,9 @@ async def handle_stream_video(request):
                 req_headers["Range"] = "bytes=0-0"
             elif "Range" in request.headers:
                 req_headers["Range"] = request.headers["Range"]
-            timeout = ClientTimeout(total=None, sock_connect=15, sock_read=60)
+            sess = _get_http_session()
             try:
-                async with ClientSession(timeout=timeout, connector=TCPConnector(family=socket.AF_INET)) as sess:
-                    async with sess.get(prog["url"], headers=req_headers) as upstream:
+                async with sess.get(prog["url"], headers=req_headers) as upstream:
                         ctype = (upstream.headers.get("Content-Type") or "video/mp4").lower()
                         if upstream.status in (403, 410) and attempt == 0 and was_cached:
                             STREAM_CACHE.pop(("vid_info", vid), None)
@@ -2061,7 +2586,7 @@ async def ensure_hls_stream(vid, request=None):
 
         if request is not None and _client_disconnected(request):
             raise asyncio.CancelledError()
-        info = await resolve_yt_video_info(vid)
+        info = await _resolve_and_verify_yt(vid, force_refresh=False, check_video=True, is_user=True)
         if request is not None and _client_disconnected(request):
             raise asyncio.CancelledError()
 
@@ -2174,9 +2699,9 @@ async def handle_stream_hls_m3u8(request):
         return web.Response(status=502, text=str(e))
 
 async def handle_stream_hls_seg(request):
-    safe_vid = request.match_info["vid"]
+    safe_vid = re.sub(r"[^A-Za-z0-9_-]", "", request.match_info["vid"])
     seg = request.match_info["seg"]
-    if not _is_valid_yt_vid(safe_vid) or not re.fullmatch(r"seg_\d{4}\.ts", seg):
+    if not safe_vid or not re.fullmatch(r"seg_\d{4}\.ts", seg):
         return web.Response(status=400, text="Invalid segment")
     seg_path = os.path.join(HLS_ROOT, safe_vid, seg)
     if not os.path.isfile(seg_path):
@@ -3206,13 +3731,25 @@ async def handle_update_ytdlp(request):
 
 
 async def on_startup(app):
+    global _PREFETCH_EVENT, _USER_IDLE_EVENT, _PREFETCH_TASKS
+    _PREFETCH_EVENT = asyncio.Event()
+    _USER_IDLE_EVENT = asyncio.Event()
+    _USER_IDLE_EVENT.set()
+    _get_http_session()
     app["bg_task"] = asyncio.create_task(background_loop())
+    _PREFETCH_TASKS = [asyncio.create_task(_prefetch_worker_loop(i)) for i in range(2)]
 
 
 async def on_cleanup(app):
+    global _HTTP_SESSION
     t = app.get("bg_task")
     if t:
         t.cancel()
+    for pt in _PREFETCH_TASKS:
+        pt.cancel()
+    if _HTTP_SESSION is not None and not _HTTP_SESSION.closed:
+        await _HTTP_SESSION.close()
+        _HTTP_SESSION = None
     await _cleanup_old_hls(keep_vid=None, force=True)
 
 
@@ -3226,12 +3763,18 @@ app.router.add_get("/api/ha/config", handle_ha_config_get)
 app.router.add_post("/api/ha/config", handle_ha_config_post)
 app.router.add_get("/api/search", handle_search)
 app.router.add_get("/api/feed", handle_feed)
+app.router.add_post("/api/prefetch", handle_prefetch)
+app.router.add_get("/api/prefetch/status", handle_prefetch_status)
+app.router.add_get("/api/history", handle_history_get)
+app.router.add_post("/api/history/add", handle_history_add)
+app.router.add_post("/api/history/delete", handle_history_delete)
 app.router.add_get("/api/radio", handle_radio)
 app.router.add_get("/api/state", handle_state)
 app.router.add_post("/api/play", handle_play)
 app.router.add_post("/api/control", handle_control)
 app.router.add_post("/api/update-ytdlp", handle_update_ytdlp)
 app.router.add_get("/stream/audio/{vid}", handle_stream_audio)
+app.router.add_route("OPTIONS", "/stream/audio/{vid}", handle_stream_video_options)
 app.router.add_get("/stream/video/{vid}", handle_stream_video)
 app.router.add_route("OPTIONS", "/stream/video/{vid}", handle_stream_video_options)
 app.router.add_get("/stream/hls/{vid}/index.m3u8", handle_stream_hls_m3u8)
@@ -3550,7 +4093,7 @@ async def _fetch_lrclib(title, artist="", duration=0, custom_q=""):
     q_clean = _clean_lyrics_query(custom_q or title)
     if not q_clean:
         return None
-    headers = {"User-Agent": "TBV-Media/2.5.0 (https://github.com/Tanbovo/tbv-ha-addons)"}
+    headers = {"User-Agent": "TBV-Media/2.3.0 (https://github.com/Tanbovo/tbv-ha-addons)"}
     timeout = ClientTimeout(total=8)
     async with ClientSession(timeout=timeout, headers=headers) as sess:
         # Try exact /api/get when artist & title available and no custom override
@@ -3734,8 +4277,6 @@ async def handle_cast_token(request):
             internal_path = f"/stream/nas{ext}?src={urllib.parse.quote(src)}&path={urllib.parse.quote(item_id)}&client=browser"
             filename = f"audio{ext}"
     else:
-        if not _is_valid_yt_vid(item_id):
-            return web.json_response({"success": False, "message": "Invalid YouTube video ID"}, status=400)
         if mode == "video":
             internal_path = f"/stream/video/{urllib.parse.quote(item_id, safe='')}.mp4"
             filename = "video.mp4"
@@ -3817,5 +4358,5 @@ app.router.add_get("/cast-stream/{tok}/{fname}", handle_cast_stream)
 app.router.add_route("OPTIONS", "/cast-stream/{tok}/{fname}", handle_cast_stream_options)
 
 if __name__ == "__main__":
-    print(f"[TBV Media v2.5.0] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
+    print(f"[TBV Media v2.5.1] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
     web.run_app(app, host="0.0.0.0", port=PORT)

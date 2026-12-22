@@ -1,5 +1,5 @@
 name: "TBV Media"
-version: "2.5.0"
+version: "2.5.1"
 slug: "tbv_media"
 description: "Trung tâm giải trí hợp nhất: YouTube không quảng cáo (tích hợp bgutil-pot & VAAPI), nhiều nguồn NAS (SMB & cục bộ — Nhạc Lossless & Phim), Radio VOV, Equalizer 10 dải, Lời bài hát Karaoke, phát loa Bluetooth, 3.5mm và chiếu lên Tivi"
 url: "https://github.com/Tanbovo/tbv-ha-addons"

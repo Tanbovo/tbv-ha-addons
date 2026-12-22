@@ -21,7 +21,7 @@ SUPERVISOR_TOKEN = os.environ.get("SUPERVISOR_TOKEN", "").strip()
 IS_HA_ADDON = bool(SUPERVISOR_TOKEN) or os.path.isfile("/data/options.json")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-HTML_FILE = os.path.join(BASE_DIR, "index.html")
+HTML_FILE = os.path.join(BASE_DIR, "tbv_drive_sync.html")
 DATA_DIR = "/data" if IS_HA_ADDON else os.path.join(BASE_DIR, "data")
 os.makedirs(DATA_DIR, exist_ok=True)
 
@@ -1264,7 +1264,7 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path.rstrip("/") or "/"
         qs = urllib.parse.parse_qs(parsed.query)
 
-        if path == "/" or path == "/index.html":
+        if path in ("/", "/tbv_drive_sync.html", "/index.html"):
             with open(HTML_FILE, "rb") as f:
                 data = f.read()
             self.send_response(200)

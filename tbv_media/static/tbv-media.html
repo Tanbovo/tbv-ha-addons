@@ -1,0 +1,3243 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#080c14">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="TBV Media">
+  <title>TBV Media</title>
+  <script>
+    (function () {
+      const KEY = 'tbv_theme';
+      const mql = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+      function norm(v) { return (v === 'light' || v === 'dark' || v === 'auto') ? v : 'dark'; }
+      function get() { try { return norm(localStorage.getItem(KEY)); } catch (_) { return 'dark'; } }
+      function resolve(m) { return m === 'light' ? 'light' : (m === 'auto' ? (mql && mql.matches ? 'light' : 'dark') : 'dark'); }
+      function apply(m) {
+        const mode = norm(m);
+        const res = resolve(mode);
+        document.documentElement.setAttribute('data-theme', res);
+        document.documentElement.setAttribute('data-theme-mode', mode);
+        document.documentElement.style.colorScheme = res;
+        const _mt = document.querySelector('meta[name="theme-color"]'); if (_mt) _mt.setAttribute('content', res === 'light' ? '#ffffff' : '#080c14');
+        document.querySelectorAll('[data-media-theme-btn]').forEach(b => {
+          b.classList.toggle('primary', b.getAttribute('data-media-theme-btn') === mode);
+        });
+        return res;
+      }
+      function set(m) {
+        const mode = norm(m);
+        try { localStorage.setItem(KEY, mode); } catch (_) {}
+        return apply(mode);
+      }
+      window.TBVMediaTheme = { get, set, apply };
+      apply(get());
+      window.addEventListener('storage', (e) => { if (e.key === KEY) apply(get()); });
+      if (mql) {
+        const onChange = () => { if (get() === 'auto') apply('auto'); };
+        if (mql.addEventListener) mql.addEventListener('change', onChange);
+        else if (mql.addListener) mql.addListener(onChange);
+      }
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #080c14;
+      --surface: #111827;
+      --card: #111827;
+      --surface2: #182235;
+      --border: rgba(148, 163, 184, 0.14);
+      --accent: #ff2d55;
+      --cyan: #38bdf8;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top right, rgba(255,45,85,0.12), transparent 36%), var(--bg);
+      color: var(--text);
+      padding-bottom: 135px;
+      min-height: 100vh;
+    }
+    .topbar {
+      position: sticky; top: 0; z-index: 25;
+      background: rgba(8, 12, 20, 0.92);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 14px;
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 16px;
+    }
+    .brand-icon {
+      width: 30px; height: 30px; border-radius: 9px;
+      background: linear-gradient(135deg, #ff2d55, #f97316);
+      display: flex; align-items: center; justify-content: center; font-size: 15px;
+      box-shadow: 0 4px 14px rgba(255, 45, 85, 0.35);
+    }
+    .target-select {
+      background: var(--surface2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 7px 10px; font-size: 12.5px; font-weight: 700; outline: none; max-width: 220px;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 12px 14px; }
+
+    /* Hero Now Playing */
+    .hero {
+      background: linear-gradient(135deg, rgba(255,45,85,0.22), rgba(17,24,39,0.94) 55%, rgba(56,189,248,0.14));
+      border: 1px solid rgba(255,45,85,0.28);
+      border-radius: 18px; padding: 14px 16px; margin-bottom: 14px;
+      display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
+    }
+    .vinyl {
+      width: 68px; height: 68px; border-radius: 50%; flex-shrink: 0;
+      background: radial-gradient(circle, #0f172a 18%, #1e293b 22%, #090d16 58%, #334155 60%, #0b1120 100%);
+      border: 2px solid rgba(255,255,255,0.15);
+      display: flex; align-items: center; justify-content: center; overflow: hidden;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.5);
+    }
+    .vinyl img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+    .vinyl.spin { animation: spin 10s linear infinite; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .hero-meta { flex: 1; min-width: 180px; }
+    .hero-badge { font-size: 10.5px; font-weight: 800; letter-spacing: 0.7px; color: #fb7185; text-transform: uppercase; }
+    .hero-title { font-size: 16px; font-weight: 800; margin-top: 2px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .hero-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+    .hero-ctrls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .cbtn {
+      width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--border);
+      background: rgba(255,255,255,0.07); color: #fff; font-size: 14px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; transition: 0.15s;
+    }
+    .cbtn:hover { background: rgba(255,255,255,0.16); }
+    .cbtn.play { width: 44px; height: 44px; background: var(--accent); border-color: var(--accent); font-size: 16px; box-shadow: 0 4px 14px rgba(255,45,85,0.4); }
+    .vol-box { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+    .vol-box input { width: 88px; accent-color: var(--accent); }
+
+    /* Search & Categories */
+    .search-row { display: flex; gap: 8px; margin-bottom: 12px; }
+    .search-row input {
+      flex: 1; background: var(--surface); border: 1px solid var(--border); color: #fff;
+      padding: 11px 14px; border-radius: 999px; font-size: 14px; outline: none;
+    }
+    .search-row input:focus { border-color: var(--accent); }
+    .search-btn {
+      background: var(--accent); color: #fff; border: none; border-radius: 999px;
+      padding: 0 18px; font-weight: 800; font-size: 13.5px; cursor: pointer;
+    }
+    .cats { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 10px; scrollbar-width: none; }
+    .cats::-webkit-scrollbar { display: none; }
+    .cat-pill {
+      background: var(--surface); color: #cbd5e1; border: 1px solid var(--border);
+      border-radius: 999px; padding: 7px 14px; font-size: 12.5px; font-weight: 700;
+      cursor: pointer; white-space: nowrap; transition: 0.15s;
+    }
+    .cat-pill.active { background: #fff; color: #090d16; border-color: #fff; }
+
+    /* Video Grid (2 cols on mobile, 3-4 on desktop) */
+    .sec-head {
+      display: flex; justify-content: space-between; align-items: center; margin: 4px 0 12px;
+    }
+    .sec-head h2 { font-size: 18px; font-weight: 800; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (min-width: 720px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (min-width: 1020px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+    .vcard {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      overflow: hidden; display: flex; flex-direction: column; transition: transform 0.15s, border-color 0.15s;
+    }
+    .vcard:hover { border-color: rgba(255,45,85,0.45); transform: translateY(-2px); }
+    .thumb-wrap { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #0f172a; cursor: pointer; overflow: hidden; }
+    .thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .dur-badge {
+      position: absolute; right: 6px; bottom: 6px;
+      background: rgba(0,0,0,0.82); color: #fff; font-size: 10.5px; font-weight: 700;
+      padding: 2px 6px; border-radius: 5px;
+    }
+    .play-ov {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: rgba(0,0,0,0.22); opacity: 0.85; transition: 0.15s;
+    }
+    .play-ov span {
+      width: 38px; height: 38px; border-radius: 50%; background: rgba(0,0,0,0.68);
+      border: 1px solid rgba(255,255,255,0.35); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px;
+    }
+    .vbody { padding: 9px 10px 10px; display: flex; flex-direction: column; flex: 1; gap: 6px; }
+    .vtitle {
+      font-size: 13px; font-weight: 700; line-height: 1.35; color: #f8fafc;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .vsub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .vacts { display: flex; gap: 5px; margin-top: auto; padding-top: 4px; }
+    .abtn {
+      flex: 1; border: 1px solid var(--border); background: var(--surface2); color: #e2e8f0;
+      border-radius: 8px; padding: 6px 4px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+      text-align: center; white-space: nowrap;
+    }
+    .abtn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .abtn.icon { flex: 0 0 32px; }
+
+    /* Compact list for Queue / Radio / Fav */
+    .qlist { display: flex; flex-direction: column; gap: 8px; }
+    .qrow {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 9px 11px; display: flex; align-items: center; gap: 10px;
+    }
+    .qrow.active { border-color: var(--accent); background: rgba(255,45,85,0.1); }
+    .qrow img { width: 64px; height: 42px; object-fit: cover; border-radius: 7px; flex-shrink: 0; }
+    .art-thumb {
+      width: 46px; height: 46px; border-radius: 9px; overflow: hidden; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center; font-size: 19px;
+      position: relative; box-shadow: 0 2px 8px rgba(0,0,0,0.28);
+    }
+    .art-thumb.vid { width: 56px; height: 42px; }
+    .art-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 0; }
+    .qmeta { flex: 1; min-width: 0; }
+    .load-more-wrap { text-align: center; margin-top: 16px; }
+    .load-more-btn {
+      background: var(--surface2); color: #f8fafc; border: 1px solid rgba(255,255,255,0.18);
+      border-radius: 999px; padding: 10px 24px; font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+
+    /* Bottom Nav */
+    .bnav {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+      background: rgba(10, 14, 24, 0.96); backdrop-filter: blur(14px);
+      border-top: 1px solid var(--border);
+      display: grid; grid-template-columns: repeat(6, 1fr); padding: 6px 2px max(8px, calc(env(safe-area-inset-bottom, 0px) - 14px));
+    }
+    .bnav button {
+      background: none; border: none; color: var(--muted); font-size: 10.5px; font-weight: 700;
+      display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer;
+      padding: 4px 2px; white-space: nowrap;
+    }
+    .bnav button span.ic { font-size: 18px; }
+    .bnav button.active { color: var(--accent); }
+
+    /* Video Modal */
+    .modal-bg {
+      display: none; position: fixed; inset: 0; z-index: 50;
+      background: rgba(0,0,0,0.88); justify-content: center; align-items: center; padding: 14px;
+    }
+    .modal-box {
+      background: #0f172a; border: 1px solid #334155; border-radius: 16px; max-height: calc(100dvh - 28px); overflow-y: auto;
+      width: 100%; max-width: 780px; padding: 14px;
+    }
+    .modal-box video { width: 100%; max-height: 68vh; border-radius: 10px; background: #000; }
+    .toast {
+      position: fixed; top: 64px; right: 14px; z-index: 60;
+      background: #1e293b; border: 1px solid var(--accent); color: #fff;
+      padding: 9px 14px; border-radius: 10px; font-size: 12.5px; font-weight: 700; display: none;
+    }
+    .empty { text-align: center; color: var(--muted); padding: 36px 14px; font-size: 13.5px; }
+  
+    .topbar { flex-wrap: nowrap !important; gap: 8px !important; padding: max(10px, env(safe-area-inset-top, 0px)) 12px 10px 12px !important; }
+    .topbar-left { display:flex; align-items:center; gap:7px; flex-shrink:0; }
+    .brand { font-size: 15px !important; white-space: nowrap; gap: 6px !important; }
+    .brand-icon { width: 28px !important; height: 28px !important; font-size: 13px !important; }
+    .target-select { max-width: 170px !important; min-width: 0 !important; width: auto !important; padding: 6px 8px !important; font-size: 12.5px !important; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+    @media (min-width: 640px) { .target-select { max-width: 260px !important; font-size: 13px !important; } }
+    .home-btn { display:none; align-items:center; gap:3px; padding:5px 8px; border-radius:9px; border:1px solid var(--border); background:var(--card); color:#e2e8f0; text-decoration:none; font-size:12px; font-weight:600; white-space:nowrap; }
+    .home-btn:hover { background:rgba(56,189,248,0.16); border-color:#38bdf8; }
+    .hero-ctrls { width: 100%; justify-content: flex-start; gap: 8px !important; }
+    .vol-box { width: 100%; display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 4px 2px; font-size: 12.5px; color: var(--muted); }
+    .vol-box input { flex: 1 !important; width: 100% !important; height: 8px; accent-color: var(--accent); cursor: pointer; }
+    .vol-box #volLabel { min-width: 36px; text-align: right; font-weight: 700; color: #e2e8f0; }
+    .nas-head { display:flex; flex-direction:column; gap:8px; margin-bottom:10px; }
+    .nas-head-top { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+    .nas-head-top h2 { font-size:17px; font-weight:800; margin:0; white-space:nowrap; }
+    .nas-actions { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+    .nas-crumb { font-size:12px; color:#94a3b8; background:rgba(255,255,255,0.04); border:1px solid var(--border); border-radius:8px; padding:6px 10px; word-break:break-word; line-height:1.4; }
+    .src-pills { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+    .src-pill { padding:7px 12px; border-radius:99px; border:1px solid var(--border); background:var(--card); color:var(--text); font-size:12.5px; cursor:pointer; }
+    .src-pill.active { background:rgba(56,189,248,0.18); border-color:#38bdf8; color:#38bdf8; font-weight:700; }
+    .s-inp { width:100%; margin-top:3px; padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:#fff; font-size:13px; box-sizing:border-box; }
+    .src-item { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; border-radius:10px; background:var(--bg); border:1px solid var(--border); }
+    .hero-tech { max-width: 100%; flex-wrap: wrap; row-gap: 2px;  display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:700; color:#38bdf8; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.3); border-radius:6px; padding:2px 8px; margin-top:4px; width:fit-content; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .nas-toolbar { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+    .nas-select { flex:0 0 auto; max-width:142px; padding:8px 10px; border-radius:10px; border:1px solid var(--border); background:var(--surface); color:#f8fafc; font-size:12.5px; font-weight:700; outline:none; cursor:pointer; }
+    .nas-search-wrap { flex:1; min-width:0; display:flex; align-items:center; gap:6px; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:0 10px; }
+    .nas-search-wrap:focus-within { border-color:#38bdf8; }
+    .nas-search-wrap input { flex:1; min-width:0; background:transparent; border:none; color:#fff; font-size:13px; padding:8px 0; outline:none; }
+    .nas-clear-btn { background:none; border:none; color:var(--muted); font-size:14px; cursor:pointer; padding:2px 4px; display:none; }
+
+    /* Auto Light Mode (synced with TBV Smart tbv_theme) */
+    [data-theme="light"] {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface2: #e2e8f0;
+      --card: #ffffff;
+      --border: rgba(15, 23, 42, 0.12);
+      --accent: #e11d48;
+      --cyan: #0284c7;
+      --text: #0f172a;
+      --muted: #475569;
+    }
+    [data-theme="light"] body {
+      background: radial-gradient(circle at top right, rgba(225,29,72,0.08), transparent 38%), var(--bg);
+      color: var(--text);
+    }
+    [data-theme="light"] .topbar {
+      background: rgba(255, 255, 255, 0.92);
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+    }
+    [data-theme="light"] .brand-icon { color: #fff; }
+    [data-theme="light"] .home-btn {
+      background: #f8fafc; color: #0f172a; border-color: rgba(15,23,42,0.16);
+    }
+    [data-theme="light"] .home-btn:hover { background: rgba(2,132,199,0.12); border-color: #0284c7; }
+    [data-theme="light"] .target-select,
+    [data-theme="light"] .nas-select {
+      background: #ffffff; color: #0f172a; border-color: rgba(15,23,42,0.16);
+    }
+    [data-theme="light"] .hero {
+      background: linear-gradient(135deg, rgba(225,29,72,0.10), rgba(255,255,255,0.98) 55%, rgba(2,132,199,0.09));
+      border-color: rgba(225,29,72,0.22);
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+    }
+    [data-theme="light"] .hero-badge { color: #e11d48; }
+    [data-theme="light"] .hero-title { color: #0f172a; }
+    [data-theme="light"] .hero-tech {
+      color: #0369a1; background: rgba(2,132,199,0.10); border-color: rgba(2,132,199,0.28);
+    }
+    [data-theme="light"] #timeElapsed { color: #0284c7 !important; }
+    [data-theme="light"] #timeTotal { color: #475569 !important; }
+    [data-theme="light"] #timeBarWrap > div { background: rgba(15,23,42,0.12) !important; }
+    @media (max-width: 390px) { .hero-ctrls { flex-wrap: wrap !important; justify-content: center; } .hero-ctrls .vol-box { flex: 1 1 100% !important; min-width: 0 !important; padding-left: 0 !important; } }
+    [data-theme="light"] .cbtn {
+      background: #ffffff; color: #0f172a; border-color: rgba(15,23,42,0.16);
+      box-shadow: 0 2px 6px rgba(15,23,42,0.06);
+    }
+    [data-theme="light"] .cbtn:hover { background: #f1f5f9; }
+    [data-theme="light"] .cbtn.play {
+      background: var(--accent); color: #ffffff; border-color: var(--accent);
+    }
+    [data-theme="light"] .vol-box #volLabel { color: #0f172a; }
+    [data-theme="light"] .search-row input,
+    [data-theme="light"] .nas-search-wrap,
+    [data-theme="light"] .nas-search-wrap input,
+    [data-theme="light"] .s-inp {
+      background: #ffffff; color: #0f172a;
+    }
+    [data-theme="light"] .cat-pill { background: #ffffff; color: #334155; }
+    [data-theme="light"] .cat-pill.active { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+    [data-theme="light"] .vcard,
+    [data-theme="light"] .qrow,
+    [data-theme="light"] .src-item {
+      background: #ffffff; box-shadow: 0 2px 8px rgba(15,23,42,0.04);
+    }
+    [data-theme="light"] .vtitle { color: #0f172a; }
+    [data-theme="light"] .abtn { background: #f1f5f9; color: #0f172a; border-color: rgba(15,23,42,0.14); }
+    [data-theme="light"] .abtn.primary { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+    [data-theme="light"] .nas-crumb {
+      background: #ffffff; color: #334155; border-color: rgba(15,23,42,0.12);
+    }
+    [data-theme="light"] .load-more-btn { background: #ffffff; color: #0f172a; border-color: rgba(15,23,42,0.18); }
+    [data-theme="light"] .bnav {
+      background: rgba(255, 255, 255, 0.96);
+      border-top-color: rgba(15, 23, 42, 0.12);
+    }
+    [data-theme="light"] .bnav button { color: #475569; }
+    [data-theme="light"] .bnav button.active { color: var(--accent); }
+    [data-theme="light"] .modal-box { background: #ffffff; border-color: rgba(15,23,42,0.15); color: #0f172a; }
+    [data-theme="light"] .toast { background: #0f172a; color: #ffffff; }
+    .s-acc { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+    .s-acc summary {
+      list-style: none; cursor: pointer; padding: 14px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      font-size: 14px; font-weight: 800; color: var(--cyan); user-select: none;
+    }
+    .s-acc summary::-webkit-details-marker { display: none; }
+    .s-acc summary .chev { transition: transform 0.2s; font-size: 12px; color: var(--muted); flex-shrink: 0; }
+    .s-acc[open] summary .chev { transform: rotate(180deg); }
+    .s-acc-body { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; }
+    .sleep-pill { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: rgba(56,189,248,0.14); color: var(--cyan); border: 1px solid rgba(56,189,248,0.3); }
+    .sleep-pill.active { background: rgba(255,45,85,0.16); color: #fb7185; border-color: rgba(255,45,85,0.4); }
+    .view-seg { display: inline-flex; gap: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 3px; }
+    .view-seg button { border: none; background: transparent; color: var(--muted); font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 7px; cursor: pointer; }
+    .view-seg button.active { background: var(--accent); color: #fff; }
+    [data-theme="light"] .s-acc { background: #ffffff; box-shadow: 0 2px 8px rgba(15,23,42,0.04); }
+    [data-theme="light"] .sleep-pill.active { color: #e11d48; }
+    .eq-presets { display: flex; gap: 6px; flex-wrap: wrap; }
+    .eq-chip {
+      border: 1px solid var(--border); background: var(--bg); color: var(--text);
+      font-size: 11.5px; font-weight: 700; padding: 6px 11px; border-radius: 99px; cursor: pointer;
+      transition: all 0.15s;
+    }
+    .eq-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .eq-grid {
+      display: grid; grid-template-columns: repeat(10, minmax(26px, 1fr)); gap: 4px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px 6px 10px; overflow-x: auto;
+    }
+    .eq-col { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 26px; }
+    .eq-val { font-size: 10px; font-family: monospace; font-weight: 700; color: var(--cyan); min-height: 14px; }
+    .eq-slider-wrap {
+      height: 118px; width: 26px; display: flex; align-items: center; justify-content: center;
+      position: relative;
+    }
+    .eq-slider {
+      width: 110px; height: 22px; margin: 0; cursor: pointer;
+      transform: rotate(-90deg); accent-color: #ff2d55; touch-action: none;
+    }
+    .eq-hz { font-size: 10px; font-weight: 700; color: var(--muted); }
+    .eq-switch {
+      display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+      font-size: 13px; font-weight: 700; user-select: none;
+    }
+    .eq-switch input { width: 18px; height: 18px; accent-color: #ff2d55; cursor: pointer; }
+  
+    .lyrics-overlay{position:fixed;inset:0;z-index:9990;background:rgba(7,11,22,0.96);backdrop-filter:blur(16px);display:none;flex-direction:column;color:#f8fafc;}
+    .lyrics-overlay.open{display:flex;}
+    .lyrics-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-bottom:1px solid rgba(255,255,255,0.1);flex-wrap:wrap;}
+    .lyrics-search{display:flex;gap:6px;padding:8px 16px;background:rgba(15,23,42,0.7);border-bottom:1px solid rgba(255,255,255,0.06);}
+    .lyrics-search input{flex:1;background:#0b1120;border:1px solid rgba(255,255,255,0.14);color:#f8fafc;border-radius:9px;padding:7px 11px;font-size:13px;}
+    .lyrics-body{flex:1;overflow-y:auto;padding:28px 18px 80px;text-align:center;scroll-behavior:smooth;}
+    .lyric-line{font-size:17px;line-height:1.55;color:rgba(226,232,240,0.42);padding:8px 14px;border-radius:12px;margin:4px auto;max-width:760px;cursor:pointer;transition:all 0.22s ease;}
+    .lyric-line:hover{color:rgba(248,250,252,0.85);background:rgba(255,255,255,0.05);}
+    .lyric-line.active{font-size:23px;font-weight:800;color:#38bdf8;text-shadow:0 0 22px rgba(56,189,248,0.45);background:rgba(56,189,248,0.1);transform:scale(1.02);}
+    .lyrics-overlay:fullscreen .lyric-line{font-size:24px;max-width:960px;}
+    .lyrics-overlay:fullscreen .lyric-line.active{font-size:34px;color:#fbbf24;text-shadow:0 0 28px rgba(251,191,36,0.5);}
+    .lyric-plain{white-space:pre-wrap;font-size:16px;line-height:1.8;color:#e2e8f0;max-width:720px;margin:0 auto;text-align:center;}
+
+  
+    /* === v2.3.4: Fixed App Shell (Keep Player + Tab Controls Pinned, Scroll List Only) === */
+    html, body {
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden !important;
+      display: flex;
+      flex-direction: column;
+      padding-bottom: 0 !important;
+      margin: 0;
+    }
+    .topbar {
+      flex-shrink: 0 !important;
+      position: relative !important;
+      z-index: 25;
+    }
+    .wrap {
+      flex: 1 1 auto;
+      min-height: 0;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 10px 14px 0 !important;
+    }
+    .hero {
+      flex-shrink: 0 !important;
+      margin-bottom: 10px !important;
+    }
+    #discoverControls {
+      flex-shrink: 0 !important;
+    }
+    #contentArea {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+      padding-right: 2px;
+    }
+    .nas-head, .sec-head {
+      position: sticky;
+      top: 0;
+      z-index: 14;
+      background: var(--bg);
+      padding-top: 2px;
+      padding-bottom: 8px;
+      margin-top: 0 !important;
+      border-bottom: 1px solid rgba(148,163,184,0.12);
+      margin-bottom: 10px !important;
+    }
+    [data-theme="light"] .nas-head,
+    [data-theme="light"] .sec-head {
+      background: var(--bg);
+      border-bottom-color: rgba(15,23,42,0.08);
+    }
+    @media (max-height: 680px) {
+      .hero { padding: 8px 12px !important; gap: 8px !important; margin-bottom: 8px !important; }
+      .vinyl { width: 46px !important; height: 46px !important; }
+    }
+
+
+    /* === FULL-BLEED INLINE VIDEO PLAYER (KIỂU YOUTUBE) === */
+    .hero.is-video-mode {
+      padding: 0 !important;
+      margin: -10px -14px 10px -14px !important;
+      width: calc(100% + 28px) !important;
+      border: none !important;
+      border-radius: 0 !important;
+      background: #000 !important;
+      box-shadow: none !important;
+      gap: 0 !important;
+      overflow: hidden !important;
+    }
+    .hero.is-video-mode #heroVideoWrap {
+      width: 100% !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      gap: 0 !important;
+    }
+    .hero.is-video-mode #videoPlayer {
+      width: 100% !important;
+      aspect-ratio: 16 / 9;
+      max-height: 44vh;
+      display: block !important;
+      background: #000 !important;
+      border-radius: 0 !important;
+      object-fit: contain;
+    }
+  
+#contentArea{flex:1 1 auto!important;min-height:0!important;overflow-y:auto!important;padding-bottom:16px!important;}
+.bnav{position:relative!important;bottom:auto!important;left:auto!important;right:auto!important;flex-shrink:0!important;padding:6px 2px max(8px,env(safe-area-inset-bottom,0px))!important;}
+</style>
+<style id="tbvMediaMob">@media (max-width:460px){.vbody{padding:7px 7px 8px;}.vacts{gap:3px;}.abtn{padding:5px 2px;font-size:10.5px;min-width:0;overflow:hidden;}.abtn.icon{flex:0 0 26px;font-size:11px;}}</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-left">
+      <a id="homeBackBtn" class="home-btn" href="/home.html">⬅ Home</a>
+      <div class="brand"><div class="brand-icon">▶</div><span>TBV Media</span></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+      <button id="nativeCastBtn" class="cbtn" style="display:none;width:34px;height:34px;font-size:15px;" onclick="openNativeCastModal()" title="Chiếu TV Wi-Fi (Chromecast / Android TV)">📺</button>
+      <button id="nativeBtBtn" class="cbtn" style="display:none;width:34px;height:34px;font-size:15px;" onclick="openNativeBtModal()" title="Loa Bluetooth">🎧</button>
+      <button id="airplayBtn" class="cbtn" style="display:none;width:34px;height:34px;font-size:15px;" onclick="triggerAirPlay(true)" title="AirPlay">📡</button>
+      
+      <select id="targetSel" class="target-select" onchange="changeTarget()"></select>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <div class="hero" style="padding:12px 14px;gap:10px;">
+      <div id="heroAudioWrap" style="width:100%; display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+      <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex-shrink:0;">
+        <div class="vinyl" id="heroVinyl" style="width:56px;height:56px;"><span style="font-size:20px;">🎵</span></div>
+        <button class="cbtn" id="lyricsOpenBtn" style="width:30px;height:26px;border-radius:99px;font-size:13px;" onclick="openLyricsModal()" title="Lời bài hát & Karaoke">🎤</button>
+      </div>
+      <div class="hero-meta">
+        <div class="hero-badge" id="heroStatus">SẴN SÀNG PHÁT</div>
+        <div class="hero-title" id="nowTitle" style="font-size:15px;">Chọn video, phim hoặc bài hát bên dưới</div>
+        <div class="hero-tech" id="nowTech" style="display:none;"></div>
+        <div class="hero-sub" id="nowSub">YouTube không quảng cáo • Kho NAS &amp; Google Drive • Radio VOV</div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:6px;">
+          <span id="timeElapsed" style="font-size:11px;font-family:monospace;color:#38bdf8;min-width:38px;">0:00</span>
+          <div id="timeBarWrap" onclick="seekTrack(event)" title="Chạm hoặc kéo để tua bài" style="flex:1;height:14px;display:flex;align-items:center;cursor:pointer;touch-action:none;">
+            <div style="width:100%;height:6px;background:rgba(255,255,255,0.14);border-radius:99px;overflow:hidden;">
+              <div id="timeBar" style="height:100%;width:0%;background:linear-gradient(90deg,#ff2d55,#38bdf8);transition:width 0.25s linear;"></div>
+            </div>
+          </div>
+          <span id="timeTotal" style="font-size:11px;font-family:monospace;color:#94a3b8;min-width:38px;text-align:right;">0:00</span>
+        </div>
+      </div>
+      <div class="hero-ctrls" style="flex-wrap:nowrap;gap:5px;margin-top:2px;">
+        <button class="cbtn" style="width:32px;height:32px;flex-shrink:0;font-size:12px;" onclick="ctrl('prev')" title="Bài trước">⏮</button>
+        <button class="cbtn" style="width:32px;height:32px;flex-shrink:0;font-size:10px;font-weight:800;" onclick="seekRelative(-10)" title="Lùi 10 giây">-10s</button>
+        <button class="cbtn play" id="playToggleBtn" style="width:38px;height:38px;flex-shrink:0;" onclick="togglePlayState()" title="Phát / Tạm dừng">▶</button>
+        <button class="cbtn" style="width:32px;height:32px;flex-shrink:0;font-size:10px;font-weight:800;" onclick="seekRelative(10)" title="Tua tới 10 giây">+10s</button>
+        <button class="cbtn" style="width:32px;height:32px;flex-shrink:0;font-size:12px;" onclick="ctrl('next')" title="Bài tiếp">⏭</button>
+        <div class="vol-box" style="flex:1;min-width:95px;margin-top:0;padding:0 0 0 4px;gap:6px;">
+          <span style="font-size:13px;">🔊</span>
+          <input type="range" id="volRange" min="0" max="100" value="85" oninput="document.getElementById('volLabel').textContent=this.value+'%';volLockUntil=Date.now()+6000;" onchange="setVol(this.value)">
+          <span id="volLabel" style="min-width:34px;">85%</span>
+        </div>
+      </div>
+      <audio id="browserAudio" crossorigin="anonymous" controls x-webkit-airplay="allow" airplay="allow" style="display:none; width:100%; margin-top:4px;"></audio>
+      </div>
+      <div id="heroVideoWrap" style="display:none; width:100%; position:relative;">
+        <video id="videoPlayer" controls playsinline webkit-playsinline x-webkit-airplay="allow" airplay="allow" preload="auto" style="width:100%; aspect-ratio:16/9; max-height:44vh; display:block; background:#000;"></video>
+      </div>
+    </div>
+
+    <div id="discoverControls">
+      <div class="search-row">
+        <input type="text" id="searchInput" placeholder="Tìm bài hát, video, ca sĩ hoặc dán link YouTube..." onkeydown="if(event.key==='Enter'&&!event.isComposing) doSearch(16)">
+        <button id="voiceSearchBtn" class="cbtn" style="width:40px;height:40px;flex-shrink:0;font-size:16px;" onclick="startVoiceSearch()" title="Tìm bài bằng giọng nói">🎙️</button>
+        <button class="search-btn" onclick="doSearch(16)">Tìm</button>
+      </div>
+      <div class="cats" id="catBar">
+        <button class="cat-pill active" data-cat="trending" onclick="loadCategory('trending', 12)">🔥 Thịnh hành</button>
+        <button class="cat-pill" data-cat="music" onclick="loadCategory('music', 12)">🎵 Âm nhạc</button>
+        <button class="cat-pill" data-cat="bolero" onclick="loadCategory('bolero', 12)">🎻 Bolero</button>
+        <button class="cat-pill" data-cat="remix" onclick="loadCategory('remix', 12)">🎧 Remix</button>
+        <button class="cat-pill" data-cat="entertainment" onclick="loadCategory('entertainment', 12)">🎬 Giải trí</button>
+        <button class="cat-pill" data-cat="news" onclick="loadCategory('news', 12)">📰 Tin tức</button>
+        <button class="cat-pill" data-cat="tech" onclick="loadCategory('tech', 12)">💻 Công nghệ</button>
+      </div>
+    </div>
+
+    <div id="contentArea"></div>
+  </div>
+
+  <div class="bnav">
+    <button class="active" id="nav-discover" onclick="switchTab('discover')"><span class="ic">🏠</span><span>YouTube</span></button>
+    <button id="nav-nas" onclick="switchTab('nas')"><span class="ic">📂</span><span>NAS</span></button>
+    <button id="nav-radio" onclick="switchTab('radio')"><span class="ic">📻</span><span>Radio</span></button>
+    <button id="nav-history" onclick="switchTab('history')"><span class="ic">🕒</span><span>Lịch sử</span></button>
+    <button id="nav-library" onclick="switchTab('library')"><span class="ic">📚</span><span>Thư viện (<span id="qCount">0</span>)</span></button>
+    <button id="nav-settings" onclick="switchTab('settings')"><span class="ic">⚙️</span><span>Cài đặt</span></button>
+  </div>
+
+
+  <div class="modal-bg" id="nativeCastModal" onclick="if(event.target===this) closeNativeCastModal()">
+    <div class="modal-box" style="max-width:420px;width:100%;padding:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <b style="font-size:15px;">📺 Chiếu TV Wi-Fi</b>
+        <button class="abtn" style="flex:0 0 auto;padding:4px 10px;" onclick="closeNativeCastModal()">✕</button>
+      </div>
+      <div id="nativeCastStatusBox" style="font-size:12.5px;color:var(--muted);margin-bottom:10px;line-height:1.45;"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <button class="abtn primary" style="flex:1;padding:9px;" onclick="openNativeCastSystemPicker()">📡 Chọn TV trong Wi-Fi</button>
+        <button id="nativeCastNowBtn" class="abtn" style="display:none;flex:0 0 auto;padding:9px 12px;" onclick="castCurrentToNativeTv()">▶ Chiếu bài này</button>
+        <button id="nativeCastDiscBtn" class="abtn" style="display:none;flex:0 0 auto;padding:9px 12px;color:#fb7185;" onclick="disconnectNativeCast()">🔌 Ngắt TV</button>
+      </div>
+      <div id="nativeCastDevicesList" style="display:flex;flex-direction:column;gap:6px;max-height:240px;overflow:auto;"></div>
+    </div>
+  </div>
+  <div class="modal-bg" id="nativeBtModal" onclick="if(event.target===this) closeNativeBtModal()">
+    <div class="modal-box" style="max-width:440px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <b style="font-size:15px;">🎧 Loa Bluetooth &amp; Âm thanh</b>
+        <button class="abtn primary" style="flex:0 0 auto;padding:6px 10px;" onclick="closeNativeBtModal()">✕ Đóng</button>
+      </div>
+      <div id="nativeBtRouteBox" style="padding:10px 12px;border-radius:10px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.28);font-size:13px;margin-bottom:10px;">
+        🔊 Đang phát qua: Loa điện thoại
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:12px;">
+        <button id="nativeBtScanBtn" class="abtn primary" style="flex:1;padding:9px;" onclick="startNativeBtScan()">🔍 Quét loa xung quanh</button>
+        <button class="abtn" style="flex:0 0 auto;padding:9px 12px;" onclick="if(window.TBVNative) window.TBVNative.btOpenSettings()">⚙️ Cài đặt BT</button>
+      </div>
+      <div style="font-size:12px;color:#94a3b8;margin-bottom:6px;">Loa đã ghép đôi &amp; thiết bị quanh đây:</div>
+      <div id="nativeBtList" style="display:flex;flex-direction:column;gap:6px;max-height:250px;overflow:auto;"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toastBox"></div>
+
+  <script>
+    let activeTab = 'discover';
+    let currentCat = 'trending';
+    let currentQuery = '';
+    let feedItems = [];
+    let feedSeenIds = new Set();
+    let feedPage = 0;
+    let feedSeed = Math.floor(Math.random() * 10000);
+    let feedHasMore = true;
+    let feedLoading = false;
+    let scrollObs = null;
+    let radioStations = [];
+    let appState = { queue: [], favorites: [], current: null, mpd_state: '', elapsed: 0, volume: 85, is_admin: true, is_ha_addon: false };
+    let allTargetsCache = [];
+    let hiddenTargetsCache = [];
+    let isAdmin = true;
+    let stateInFlight = false, lastQueueSig = '', lastFavSig = '';
+    let feedSeq = 0, nasSeq = 0, nasSearchSeq = 0, lyricsSeq = 0, loadMoreSkip = 0, crossfadeInTimer = null;
+    function encArg(v) { return encodeURIComponent(String(v ?? '')).replace(/'/g, '%27'); }
+    async function apiJson(url, opts) {
+      const r = await fetch(url, opts);
+      if (r.status === 401 || r.status === 403 || (r.redirected && String(r.url || '').includes('/home.html'))) {
+        toast('🔒 Phiên đăng nhập hết hạn hoặc không đủ quyền!');
+        throw new Error('AUTH_' + r.status);
+      }
+      const ct = (r.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('application/json')) throw new Error('HTTP_' + r.status);
+      return await r.json();
+    }
+    let isHaAddon = false;
+
+    let nasSources = [];
+    let activeNasSrc = '';
+    let nasPath = '';
+    let nasData = { path: '', folders: [], tracks: [], videos: [] };
+    let nasLoaded = false;
+    let nasError = '';
+    let haCfg = { url: '', has_token: false, lan_ip: '', mpd_35_host: '', mpd_35_port: 6600, mpd_bt_host: '', mpd_bt_port: 6600 };
+    let newNasKind = 'smb';
+
+    // Show Home button automatically when mounted under /media/ on TBV Smart
+    if (window.location.pathname.startsWith('/media')) {
+      document.getElementById('homeBackBtn').style.display = 'inline-flex';
+    }
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+    function fmtDur(sec) {
+      sec = Math.max(0, Math.floor(Number(sec || 0)));
+      const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+      const p = x => String(x).padStart(2, '0');
+      return h > 0 ? `${h}:${p(m)}:${p(s)}` : `${m}:${p(s)}`;
+    }
+    function fmtViews(v) {
+      v = Number(v || 0);
+      if (!v) return '';
+      if (v >= 1e6) return (v / 1e6).toFixed(1) + ' Tr lượt xem';
+      if (v >= 1e3) return Math.round(v / 1e3) + ' N lượt xem';
+      return v + ' lượt xem';
+    }
+    let toastTimer = null;
+    function toast(msg) {
+      const el = document.getElementById('toastBox');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.style.display = 'none', 2800);
+    }
+
+    const browserAudio = document.getElementById('browserAudio');
+    browserAudio.addEventListener('timeupdate', () => {
+      if (document.getElementById('targetSel').value === 'browser') renderProgress();
+    });
+    browserAudio.addEventListener('ended', () => {
+      if (document.getElementById('targetSel').value === 'browser') {
+        ctrl('next', { autoEnded: true });
+      }
+    });
+    browserAudio.addEventListener('error', () => {
+      if (document.getElementById('targetSel').value === 'browser' && browserAudio.getAttribute('src')) {
+        toast('⚠️ Không tải được bài này (YouTube chặn hoặc lỗi mạng), bác thử bài khác nhé!');
+      }
+    });
+
+    const prefetchStatusMap = {};
+    let prefetchPollTimer = null;
+    let prefetchTrackedIds = [];
+
+    function applyPrefetchBadges() {
+      document.querySelectorAll('[data-pf-vid]').forEach(el => {
+        const vid = el.getAttribute('data-pf-vid');
+        const st = prefetchStatusMap[vid] || '';
+        if (st === 'ready') {
+          el.textContent = '⚡ Sẵn sàng';
+          el.style.display = 'inline-block';
+          el.style.background = 'rgba(16,185,129,0.88)';
+          el.style.color = '#ffffff';
+        } else if (st === 'checking') {
+          el.textContent = '⏳ Kiểm tra...';
+          el.style.display = 'inline-block';
+          el.style.background = 'rgba(15,23,42,0.78)';
+          el.style.color = '#38bdf8';
+        } else if (st === 'error') {
+          el.textContent = '⚠️ Lỗi/Chặn';
+          el.style.display = 'inline-block';
+          el.style.background = 'rgba(225,29,72,0.85)';
+          el.style.color = '#ffffff';
+        } else {
+          el.style.display = 'none';
+        }
+      });
+    }
+
+    async function pollPrefetchStatus() {
+      if (document.hidden || !prefetchTrackedIds.length) return;
+      const pending = prefetchTrackedIds.filter(id => !['ready', 'fallback', 'error'].includes(prefetchStatusMap[id] || ''));
+      if (!pending.length) {
+        if (prefetchPollTimer) { clearInterval(prefetchPollTimer); prefetchPollTimer = null; }
+        return;
+      }
+      try {
+        const data = await apiJson('./api/prefetch/status?ids=' + encodeURIComponent(pending.slice(0, 20).join(',')));
+        if (data && data.success && data.statuses) {
+          Object.assign(prefetchStatusMap, data.statuses);
+          applyPrefetchBadges();
+        }
+      } catch (_) {}
+    }
+
+    async function triggerPrefetch(items, replace = true) {
+      const ids = (items || []).filter(it => it && (!it.type || it.type === 'youtube') && it.id).map(it => it.id).slice(0, 16);
+      if (!ids.length) return;
+      if (replace) prefetchTrackedIds = [...ids];
+      else prefetchTrackedIds = Array.from(new Set([...prefetchTrackedIds, ...ids])).slice(0, 32);
+      try {
+        const data = await apiJson('./api/prefetch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids, replace })
+        });
+        if (data && data.success && data.statuses) {
+          Object.assign(prefetchStatusMap, data.statuses);
+          applyPrefetchBadges();
+        }
+      } catch (_) {}
+      if (!prefetchPollTimer) {
+        prefetchPollTimer = setInterval(pollPrefetchStatus, 1800);
+      }
+    }
+
+    // === 10-Band Pro Equalizer (Web Audio API + ALSA Sync) ===
+    var crossfadeSec = 0;
+    try { crossfadeSec = Math.max(0, Math.min(8, Number(localStorage.getItem('tbv_crossfade_sec') || 0))); } catch (e) {}
+    var crossfadeTriggeredForSrc = '';
+    var eqProfiles = {};
+    try { eqProfiles = JSON.parse(localStorage.getItem('tbv_eq_profiles_v1') || '{}') || {}; } catch (e) {}
+    const EQ_HZ = [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+    const EQ_LABELS = ['31', '63', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
+    const EQ_PRESETS = {
+      flat:     { name: 'Mặc định',         preamp: 0,  bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+      bolero:   { name: 'Bolero / Vocal',   preamp: -3, bands: [2, 3, 2, 1, 2, 4, 4, 3, 2, 1] },
+      bass:     { name: 'Tăng Bass',        preamp: -3, bands: [4, 4, 2, 0, -1, 0, 1, 2, 2, 1] },
+      acoustic: { name: 'Acoustic',         preamp: -3, bands: [2, 2, 1, 1, 2, 2, 3, 4, 4, 3] },
+      pop:      { name: 'Pop / Nhạc trẻ',   preamp: -3, bands: [2, 4, 3, 1, -1, 0, 2, 3, 4, 3] },
+      rock:     { name: 'Rock',             preamp: -4, bands: [5, 4, 2, 0, -1, 1, 3, 4, 5, 4] },
+      jazz:     { name: 'Jazz / Phòng trà', preamp: -2, bands: [3, 2, 1, 2, 1, 1, 2, 3, 3, 2] },
+      edm:      { name: 'Remix / EDM',      preamp: -4, bands: [6, 5, 3, 0, -2, 0, 2, 4, 5, 5] },
+    };
+    let eqState = (() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem('tbv_eq_v1') || 'null');
+        if (saved && Array.isArray(saved.bands) && saved.bands.length === 10) {
+          if (typeof saved.preamp !== 'number') saved.preamp = 0;
+          return saved;
+        }
+      } catch (e) {}
+      return { enabled: false, preset: 'flat', preamp: 0, bands: [0,0,0,0,0,0,0,0,0,0] };
+    })();
+    let eqAlsaAvailable = false;
+    let eqAudioCtx = null;
+    let eqFilters = [];
+    let eqBypassGain = null;
+    let eqWetGain = null;
+    let eqPreampGain = null;
+    let eqSyncTimer = null;
+
+    function ensureBrowserEqGraph() {
+      if (eqAudioCtx) {
+        if (eqAudioCtx.state === 'suspended') eqAudioCtx.resume().catch(() => {});
+        return;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      try {
+        eqAudioCtx = new AC();
+        const src = eqAudioCtx.createMediaElementSource(browserAudio);
+        eqBypassGain = eqAudioCtx.createGain();
+        eqWetGain = eqAudioCtx.createGain();
+        eqBypassGain.gain.value = eqState.enabled ? 0 : 1;
+        eqWetGain.gain.value = eqState.enabled ? 1 : 0;
+
+        // True Bypass path: straight from source to destination with zero filtering/compression
+        src.connect(eqBypassGain);
+        eqBypassGain.connect(eqAudioCtx.destination);
+
+        // Wet EQ path
+        eqFilters = EQ_HZ.map((hz, i) => {
+          const f = eqAudioCtx.createBiquadFilter();
+          f.type = i === 0 ? 'lowshelf' : (i === EQ_HZ.length - 1 ? 'highshelf' : 'peaking');
+          f.frequency.value = hz;
+          f.Q.value = 1.4;
+          f.gain.value = 0;
+          return f;
+        });
+        const comp = eqAudioCtx.createDynamicsCompressor();
+        comp.threshold.value = -1.5;
+        comp.knee.value = 12;
+        comp.ratio.value = 4;
+        comp.attack.value = 0.005;
+        comp.release.value = 0.15;
+        eqPreampGain = eqAudioCtx.createGain();
+        eqPreampGain.gain.value = 1;
+        src.connect(eqPreampGain);
+        let node = eqPreampGain;
+        for (const f of eqFilters) {
+          node.connect(f);
+          node = f;
+        }
+        node.connect(comp);
+        comp.connect(eqWetGain);
+        eqWetGain.connect(eqAudioCtx.destination);
+        applyBrowserEq();
+      } catch (e) {}
+    }
+
+    function applyBrowserEq() {
+      if (!eqFilters.length) return;
+      const now = eqAudioCtx ? eqAudioCtx.currentTime : 0;
+      const on = !!eqState.enabled;
+      if (eqBypassGain && eqWetGain) {
+        try {
+          eqBypassGain.gain.setTargetAtTime(on ? 0 : 1, now, 0.015);
+          eqWetGain.gain.setTargetAtTime(on ? 1 : 0, now, 0.015);
+        } catch (e) {
+          eqBypassGain.gain.value = on ? 0 : 1;
+          eqWetGain.gain.value = on ? 1 : 0;
+        }
+      }
+      if (eqPreampGain) {
+        const pDb = on ? Number(eqState.preamp || 0) : 0;
+        const lin = Math.pow(10, Math.max(-12, Math.min(6, pDb)) / 20);
+        try { eqPreampGain.gain.setTargetAtTime(lin, now, 0.015); }
+        catch (e) { eqPreampGain.gain.value = lin; }
+      }
+      for (let i = 0; i < eqFilters.length; i++) {
+        const g = on ? Number(eqState.bands[i] || 0) : 0;
+        try { eqFilters[i].gain.setTargetAtTime(g, now, 0.015); }
+        catch (e) { eqFilters[i].gain.value = g; }
+      }
+    }
+
+    browserAudio.addEventListener('play', () => {
+      if (eqState.enabled || eqAudioCtx) ensureBrowserEqGraph();
+    });
+
+    async function loadEqState() {
+      try {
+        const res = await fetch('./api/eq');
+        const data = await res.json();
+        if (data.success && data.eq) {
+          eqState = data.eq;
+          eqAlsaAvailable = !!data.alsa_available;
+          try { localStorage.setItem('tbv_eq_v1', JSON.stringify(eqState)); } catch (e) {}
+          applyBrowserEq();
+        }
+      } catch (e) {}
+    }
+
+    function syncEqToServer(immediate = false) {
+      saveCurrentEqProfile();
+      try { localStorage.setItem('tbv_eq_v1', JSON.stringify(eqState)); } catch (e) {}
+      if (eqState.enabled && !browserAudio.paused && browserAudio.src) ensureBrowserEqGraph();
+      applyBrowserEq();
+      updateEqBadgeUi();
+      const send = async () => {
+        try {
+          const res = await fetch('./api/eq', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(eqState)
+          });
+          const data = await res.json();
+          if (data.success && typeof data.alsa_available === 'boolean') {
+            eqAlsaAvailable = data.alsa_available;
+          }
+        } catch (e) {}
+      };
+      clearTimeout(eqSyncTimer);
+      if (immediate) send();
+      else eqSyncTimer = setTimeout(send, 140);
+    }
+
+    function updateEqBadgeUi() {
+      const pill = document.getElementById('eqStatusPill');
+      if (pill) {
+        const pName = EQ_PRESETS[eqState.preset]?.name || 'Tự chỉnh';
+        pill.textContent = eqState.enabled ? `ĐANG BẬT • ${pName}` : 'ĐANG TẮT (Nguyên bản)';
+        pill.className = 'sleep-pill' + (eqState.enabled ? ' active' : '');
+      }
+      document.querySelectorAll('.eq-chip').forEach(b => {
+        b.classList.toggle('active', b.dataset.preset === eqState.preset);
+      });
+    }
+
+    function toggleEqEnabled(checked) {
+      eqState.enabled = !!checked;
+      if (eqState.enabled) ensureBrowserEqGraph();
+      syncEqToServer(true);
+      toast(eqState.enabled ? '🎛️ Đã bật Equalizer' : '🔊 Đã tắt Equalizer (Nguyên bản)');
+    }
+
+    function selectEqPreset(key) {
+      const p = EQ_PRESETS[key];
+      if (!p) return;
+      eqState.preset = key;
+      eqState.preamp = Number(p.preamp || 0);
+      eqState.bands = [...p.bands];
+      eqState.enabled = (key !== 'flat') ? true : eqState.enabled;
+      const chk = document.getElementById('eqEnableChk');
+      if (chk) chk.checked = eqState.enabled;
+      const pSl = document.getElementById('eqPreampSl');
+      const pLb = document.getElementById('eqPreampVal');
+      if (pSl) pSl.value = eqState.preamp;
+      if (pLb) pLb.textContent = (eqState.preamp > 0 ? '+' : '') + eqState.preamp + ' dB';
+      eqState.bands.forEach((v, i) => {
+        const sl = document.getElementById('eqSl_' + i);
+        const lb = document.getElementById('eqVal_' + i);
+        if (sl) sl.value = v;
+        if (lb) lb.textContent = (v > 0 ? '+' : '') + v;
+      });
+      if (eqState.enabled) ensureBrowserEqGraph();
+      syncEqToServer(true);
+    }
+
+    function onEqSliderInput(idx, val) {
+      const num = Number(val);
+      eqState.bands[idx] = num;
+      eqState.preset = 'custom';
+      if (!eqState.enabled) {
+        eqState.enabled = true;
+        const chk = document.getElementById('eqEnableChk');
+        if (chk) chk.checked = true;
+      }
+      const lb = document.getElementById('eqVal_' + idx);
+      if (lb) lb.textContent = (num > 0 ? '+' : '') + num;
+      ensureBrowserEqGraph();
+      syncEqToServer(false);
+    }
+
+    function onEqPreampInput(val) {
+      const num = Number(val);
+      eqState.preamp = num;
+      const lb = document.getElementById('eqPreampVal');
+      if (lb) lb.textContent = (num > 0 ? '+' : '') + num + ' dB';
+      if (!eqState.enabled) {
+        eqState.enabled = true;
+        const chk = document.getElementById('eqEnableChk');
+        if (chk) chk.checked = true;
+      }
+      ensureBrowserEqGraph();
+      syncEqToServer(false);
+    }
+
+    function resetEqFlat() {
+      eqState.preset = 'flat';
+      eqState.preamp = 0;
+      eqState.bands = [0,0,0,0,0,0,0,0,0,0];
+      const pSl = document.getElementById('eqPreampSl');
+      const pLb = document.getElementById('eqPreampVal');
+      if (pSl) pSl.value = 0;
+      if (pLb) pLb.textContent = '0 dB';
+      eqState.bands.forEach((v, i) => {
+        const sl = document.getElementById('eqSl_' + i);
+        const lb = document.getElementById('eqVal_' + i);
+        if (sl) sl.value = 0;
+        if (lb) lb.textContent = '0';
+      });
+      syncEqToServer(true);
+      toast('🔄 Đã đưa 10 dải tần về 0 dB');
+    }
+
+    function buildEqCardHtml() {
+      const pName = EQ_PRESETS[eqState.preset]?.name || 'Tự chỉnh';
+      const presetBtns = Object.entries(EQ_PRESETS).map(([k, p]) =>
+        `<button class="eq-chip ${eqState.preset === k ? 'active' : ''}" data-preset="${k}" onclick="selectEqPreset('${k}')">${esc(p.name)}</button>`
+      ).join('');
+      const cols = EQ_LABELS.map((lbl, i) => {
+        const v = Number(eqState.bands[i] || 0);
+        return `<div class="eq-col">
+          <div class="eq-val" id="eqVal_${i}">${v > 0 ? '+' + v : v}</div>
+          <div class="eq-slider-wrap">
+            <input type="range" class="eq-slider" id="eqSl_${i}" min="-12" max="12" step="1" value="${v}" oninput="onEqSliderInput(${i}, this.value)">
+          </div>
+          <div class="eq-hz">${lbl}</div>
+        </div>`;
+      }).join('');
+      const alsaNote = isAdmin && !isHaAddon
+        ? (eqAlsaAvailable
+            ? '<span style="color:#4ade80;">● Loa 3.5mm (ALSA EQ): Đã kết nối Realtime</span>'
+            : '<span style="color:#fbbf24;">○ Loa 3.5mm: Chưa cài alsaequal (hiện áp dụng cho Thiết bị này)</span>')
+        : '';
+      return `
+        <details class="s-acc" ${settingsAccOpen.eq ? 'open' : ''} ontoggle="settingsAccOpen.eq=this.open">
+          <summary>
+            <span>🎛️ Bộ chỉnh âm thanh chuyên nghiệp (Equalizer 10 dải)</span>
+            <span style="display:flex;align-items:center;gap:8px;">
+              <span id="eqStatusPill" class="sleep-pill ${eqState.enabled ? 'active' : ''}">${eqState.enabled ? 'ĐANG BẬT • ' + esc(pName) : 'ĐANG TẮT (Nguyên bản)'}</span>
+              <span class="chev">▼</span>
+            </span>
+          </summary>
+          <div class="s-acc-body">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <label class="eq-switch">
+                <input type="checkbox" id="eqEnableChk" ${eqState.enabled ? 'checked' : ''} onchange="toggleEqEnabled(this.checked)">
+                <span>Bật bộ chỉnh âm (Equalizer)</span>
+              </label>
+              <button class="abtn" style="flex:0 0 auto;padding:6px 12px;font-size:12px;" onclick="resetEqFlat()">🔄 Đặt lại 0 dB</button>
+            </div>
+            <div class="eq-presets">${presetBtns}</div>
+            <div style="display:flex;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px 12px;">
+              <span style="font-size:12px;font-weight:700;white-space:nowrap;">🎚️ Âm lượng tổng EQ (Preamp)</span>
+              <input type="range" id="eqPreampSl" min="-12" max="6" step="1" value="${Number(eqState.preamp || 0)}" style="flex:1;accent-color:#38bdf8;cursor:pointer;" oninput="onEqPreampInput(this.value)">
+              <span id="eqPreampVal" style="font-size:12px;font-family:monospace;font-weight:800;color:var(--cyan);min-width:44px;text-align:right;">${Number(eqState.preamp || 0) > 0 ? '+' + Number(eqState.preamp || 0) : Number(eqState.preamp || 0)} dB</span>
+            </div>
+            <div class="eq-grid">${cols}</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px 12px;flex-wrap:wrap;">
+              <span style="font-size:12px;font-weight:700;">🔀 Chuyển bài êm (Crossfade — Trình duyệt & Loa 3.5mm MPD)</span>
+              <select id="crossfadeSel" onchange="setCrossfadeSec(this.value)" style="background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 10px;font-size:12px;">
+                <option value="0" ${crossfadeSec===0?'selected':''}>Tắt (Chuyển ngay)</option>
+                <option value="2" ${crossfadeSec===2?'selected':''}>2 giây</option>
+                <option value="4" ${crossfadeSec===4?'selected':''}>4 giây (Khuyên dùng)</option>
+                <option value="6" ${crossfadeSec===6?'selected':''}>6 giây</option>
+                <option value="8" ${crossfadeSec===8?'selected':''}>8 giây</option>
+              </select>
+            </div>
+            <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);">
+              <span>🎯 Auto-EQ tự lưu riêng cho đầu ra: <b id="eqProfileName" style="color:#38bdf8;">${esc(getEqProfileLabel())}</b></span>
+              ${alsaNote}
+            </div>
+          </div>
+        </details>`;
+    }
+
+    async function seekToSeconds(sec) {
+      const cur = appState.current;
+      if (!cur || cur.type === 'radio') return;
+      const target = document.getElementById('targetSel').value;
+      const dur = (target === 'browser' && isFinite(browserAudio.duration) && browserAudio.duration > 0)
+        ? browserAudio.duration
+        : Number(cur.duration || 0);
+      const clamped = dur > 0 ? Math.max(0, Math.min(dur - 1, sec)) : Math.max(0, sec);
+      if (isNativeCastConnected()) {
+        window.TBVNative.castControl('seek', clamped * 1000);
+        appState.elapsed = clamped;
+        renderProgress();
+        syncParentMiniPlayer();
+        return;
+      }
+      if (target === 'browser') {
+        if (!isFinite(browserAudio.duration) || browserAudio.duration <= 0) return;
+        browserAudio.currentTime = clamped;
+        renderProgress();
+        return;
+      }
+      seekLockUntil = Date.now() + 2800;
+      seekLockPos = clamped;
+      appState.elapsed = clamped;
+      renderProgress();
+      try {
+        await fetch('./api/control', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'seek', target, position: clamped })
+        });
+      } catch (e) {}
+    }
+
+    function seekTrack(ev) {
+      const cur = appState.current;
+      if (!cur || cur.type === 'radio') return;
+      const target = document.getElementById('targetSel').value;
+      const dur = (target === 'browser' && isFinite(browserAudio.duration) && browserAudio.duration > 0)
+        ? browserAudio.duration
+        : Number(cur.duration || 0);
+      if (!dur || dur <= 0) return;
+      const rect = ev.currentTarget.getBoundingClientRect();
+      const clientX = (ev.touches && ev.touches[0]) ? ev.touches[0].clientX : ev.clientX;
+      const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      seekToSeconds(pct * dur);
+    }
+
+    function seekRelative(deltaSec) {
+      const cur = appState.current;
+      if (!cur || cur.type === 'radio') return;
+      const target = document.getElementById('targetSel').value;
+      const nowPos = (target === 'browser') ? Number(browserAudio.currentTime || 0) : Number(appState.elapsed || 0);
+      seekToSeconds(nowPos + deltaSec);
+    }
+
+    function renderArtThumb(thumbUrl, fallbackIcon, bgStyle, extraClass = '') {
+      const safeIcon = fallbackIcon || '🎵';
+      if (!thumbUrl) {
+        return `<div class="art-thumb ${extraClass}" style="background:${bgStyle};">${safeIcon}</div>`;
+      }
+      return `<div class="art-thumb ${extraClass}" style="background:${bgStyle};"><img src="${esc(thumbUrl)}" loading="lazy" onerror="const p=this.parentElement;if(p)p.textContent='${safeIcon}'"></div>`;
+    }
+
+    function updateMediaSession(item) {
+      if (!('mediaSession' in navigator) || !item) return;
+      try {
+        let artUrl = '';
+        if (item.thumb) {
+          try { artUrl = new URL(item.thumb, window.location.href).href; } catch (_) { artUrl = item.thumb; }
+        }
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: item.title || 'TBV Media',
+          artist: item.channel || 'TBV Media',
+          artwork: artUrl ? [{ src: artUrl, sizes: '480x480', type: 'image/jpeg' }] : []
+        });
+        navigator.mediaSession.playbackState = 'playing';
+        navigator.mediaSession.setActionHandler('play', () => ctrl('resume'));
+        navigator.mediaSession.setActionHandler('pause', () => ctrl('pause'));
+        navigator.mediaSession.setActionHandler('nexttrack', () => ctrl('next'));
+        navigator.mediaSession.setActionHandler('previoustrack', () => ctrl('prev'));
+        try { navigator.mediaSession.setActionHandler('seekbackward', () => seekRelative(-10)); } catch (_) {}
+        try { navigator.mediaSession.setActionHandler('seekforward', () => seekRelative(10)); } catch (_) {}
+      } catch (e) {}
+    }
+
+    function playOnBrowserAudio(item) {
+      if (typeof exitVideoMode === 'function') exitVideoMode(true);
+      browserAudio.style.display = 'block';
+      let url = '';
+      if (item.type === 'radio') url = `./stream/radio/${encodeURIComponent(item.id)}.mp3`;
+      else if (item.type === 'nas') {
+        const lowerId = String(item.id || '').toLowerCase();
+        let streamExt = '.wav';
+        if (lowerId.endsWith('.flac')) streamExt = '.flac';
+        else if (lowerId.endsWith('.m4a')) streamExt = '.m4a';
+        else if (lowerId.endsWith('.mp3')) streamExt = '.mp3';
+        else if (lowerId.endsWith('.wav')) streamExt = '.wav';
+        url = `./stream/nas${streamExt}?src=${encodeURIComponent(item.src || activeNasSrc)}&path=${encodeURIComponent(item.id)}&client=browser`;
+      }
+      else url = `./stream/audio/${encodeURIComponent(item.id)}.m4a?client=browser`;
+      browserAudio.src = url;
+      browserAudio.volume = Math.max(0, Math.min(1, Number(document.getElementById('volRange').value || 85) / 100));
+      browserAudio.play().catch(() => {});
+      updateMediaSession(item);
+    }
+
+    function renderProgress() {
+      if (typeof syncLyricsHighlight === 'function') syncLyricsHighlight(false);
+      const cur = appState.current;
+      const target = document.getElementById('targetSel').value;
+      const elEl = document.getElementById('timeElapsed');
+      const totEl = document.getElementById('timeTotal');
+      const bar = document.getElementById('timeBar');
+      if (!cur) { elEl.textContent = '0:00'; totEl.textContent = '0:00'; bar.style.width = '0%'; return; }
+      if (target === 'browser') {
+        const e = browserAudio.currentTime || 0;
+        const d = (isFinite(browserAudio.duration) && browserAudio.duration > 0) ? browserAudio.duration : (cur.duration || 0);
+        elEl.textContent = cur.type === 'radio' ? 'LIVE' : fmtDur(e);
+        totEl.textContent = d > 0 ? fmtDur(d) : 'LIVE';
+        bar.style.width = (d > 0 ? Math.min(100, (e / d) * 100) : 0) + '%';
+        if (cur.type !== 'radio' && 'mediaSession' in navigator && typeof navigator.mediaSession.setPositionState === 'function' && isFinite(browserAudio.duration) && browserAudio.duration > 0) {
+          try {
+            navigator.mediaSession.setPositionState({
+              duration: browserAudio.duration,
+              playbackRate: browserAudio.playbackRate || 1,
+              position: Math.min(browserAudio.duration, Math.max(0, e))
+            });
+          } catch (_) {}
+        }
+      } else {
+        const e = Number(appState.elapsed || 0);
+        const d = Number(cur.duration || 0);
+        elEl.textContent = cur.type === 'radio' ? 'LIVE' : fmtDur(e);
+        totEl.textContent = d > 0 ? fmtDur(d) : 'LIVE';
+        bar.style.width = (d > 0 ? Math.min(100, (e / d) * 100) : 0) + '%';
+      }
+    }
+
+    async function loadTargets() {
+      try {
+        const res = await fetch('./api/targets');
+        const data = await res.json();
+        if (!data.success) return;
+        isAdmin = !!data.is_admin;
+        isHaAddon = !!data.is_ha_addon;
+        allTargetsCache = data.all_targets || [];
+        hiddenTargetsCache = data.hidden_targets || [];
+        const sel = document.getElementById('targetSel');
+        sel.innerHTML = (data.targets || []).map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
+        if (data.selected) sel.value = data.selected;
+      } catch (e) {}
+    }
+
+    async function loadHaConfig() {
+      if (!isAdmin) return;
+      try {
+        const res = await fetch('./api/ha/config');
+        const data = await res.json();
+        if (data.success) haCfg = data;
+      } catch (e) {}
+    }
+
+    async function saveHaConfig() {
+      const st = document.getElementById('haTestStatus');
+      if (st) st.textContent = '⏳ Đang kiểm tra kết nối Home Assistant...';
+      const payload = {
+        url: document.getElementById('haUrlInp')?.value.trim() || '',
+        token: document.getElementById('haTokInp')?.value.trim() || '',
+        lan_ip: document.getElementById('haLanIpInp')?.value.trim() || '',
+        mpd_35_host: document.getElementById('mpd35HostInp')?.value.trim() || '',
+        mpd_35_port: Number(document.getElementById('mpd35PortInp')?.value || 6600),
+        mpd_bt_host: document.getElementById('mpdBtHostInp')?.value.trim() || '',
+        mpd_bt_port: Number(document.getElementById('mpdBtPortInp')?.value || 6600),
+      };
+      try {
+        const res = await fetch('./api/ha/config', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (st) {
+          st.style.color = data.success ? '#4ade80' : '#fb7185';
+          st.textContent = data.message || (data.success ? 'Đã lưu!' : 'Lỗi kết nối');
+        }
+        toast(data.message || 'Đã cập nhật cấu hình HA');
+        await loadHaConfig();
+        await loadTargets();
+        if (activeTab === 'settings') renderTab();
+      } catch (e) {
+        if (st) st.textContent = '❌ Lỗi gửi yêu cầu';
+      }
+    }
+
+    async function saveDevManager() {
+      try {
+      const chks = Array.from(document.querySelectorAll('.devMgrChk'));
+      const hidden = chks.filter(c => !c.checked).map(c => c.value);
+      const data = await apiJson('./api/targets/visibility', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hidden_targets: hidden })
+      });
+      if (data.success) {
+        toast('✅ Đã lưu danh sách loa & Tivi!');
+        await loadTargets();
+        if (activeTab === 'settings') renderTab();
+      }
+      } catch (e) { if (!String(e.message || '').startsWith('AUTH_')) toast('❌ Lỗi kết nối máy chủ!'); }
+    }
+
+    async function loadNasSources() {
+      try {
+        const res = await fetch('./api/nas/sources');
+        const data = await res.json();
+        if (data.success) {
+          nasSources = data.sources || [];
+          if (!activeNasSrc || !nasSources.some(s => s.id === activeNasSrc)) {
+            activeNasSrc = nasSources.length ? nasSources[0].id : '';
+          }
+        }
+      } catch (e) {}
+    }
+
+    async function addNasSource() {
+      const st = document.getElementById('nasAddStatus');
+      if (st) { st.style.color = '#38bdf8'; st.textContent = '⏳ Đang kiểm tra kết nối NAS...'; }
+      const payload = {
+        kind: newNasKind,
+        name: document.getElementById('newNasName')?.value.trim() || '',
+      };
+      if (newNasKind === 'local') {
+        payload.path = document.getElementById('newNasLocalPath')?.value.trim() || '';
+      } else {
+        payload.host = document.getElementById('newNasHost')?.value.trim() || '';
+        payload.share = document.getElementById('newNasShare')?.value.trim() || '';
+        payload.subfolder = document.getElementById('newNasSub')?.value.trim() || '';
+        payload.user = document.getElementById('newNasUser')?.value.trim() || '';
+        payload.pass = document.getElementById('newNasPass')?.value || '';
+      }
+      try {
+        const res = await fetch('./api/nas/sources', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (st) {
+          st.style.color = data.success ? '#4ade80' : '#fb7185';
+          st.textContent = data.message || '';
+        }
+        if (data.success) {
+          nasSources = data.sources || [];
+          activeNasSrc = data.source?.id || activeNasSrc;
+          nasData = data.data || nasData;
+          nasPath = '';
+          nasLoaded = true;
+          toast('✅ Đã thêm nguồn NAS thành công!');
+          renderTab();
+        }
+      } catch (e) {
+        if (st) { st.style.color = '#fb7185'; st.textContent = '❌ Lỗi kết nối máy chủ!'; }
+      }
+    }
+
+    async function deleteNasSource(sid) {
+      if (!confirm('Xóa nguồn NAS này khỏi danh sách?')) return;
+      try {
+      const data = await apiJson('./api/nas/sources/' + encodeURIComponent(sid), { method: 'DELETE' });
+      if (data.success) {
+        nasSources = data.sources || [];
+        if (activeNasSrc === sid) { activeNasSrc = nasSources.length ? nasSources[0].id : ''; nasLoaded = false; }
+        toast('🗑️ Đã xóa nguồn NAS');
+        renderTab();
+      }
+      } catch (e) { if (!String(e.message||'').startsWith('AUTH_')) toast('❌ Lỗi xóa nguồn NAS!'); }
+    }
+
+    async function loadNas(relPath = '', srcId = null) {
+      const seq = ++nasSeq;
+      if (srcId !== null) activeNasSrc = srcId;
+      nasPath = relPath;
+      nasError = '';
+      if (!nasSources.length) await loadNasSources();
+      if (!activeNasSrc) {
+        nasData = { path: '', folders: [], tracks: [], videos: [] };
+        nasError = 'Chưa có nguồn NAS nào. Vào mục ⚙️ Cài đặt để thêm!';
+        renderTab();
+        return;
+      }
+      try {
+        const data = await apiJson(`./api/nas/list?src=${encodeURIComponent(activeNasSrc)}&path=${encodeURIComponent(relPath)}`);
+        if (seq !== nasSeq) return;
+        if (!data.success) {
+          nasError = data.message || 'Không kết nối được NAS';
+          nasData = { path: relPath, folders: [], tracks: [], videos: [] };
+        } else {
+          nasData = data;
+          nasLoaded = true;
+        }
+      } catch (e) {
+        nasError = 'Lỗi kết nối máy chủ!';
+      }
+      renderTab();
+      const ca = document.getElementById('contentArea'); if (ca) ca.scrollTop = 0;
+    }
+
+    async function playNasFolder() {
+      try {
+      const target = document.getElementById('targetSel').value;
+      toast('⏳ Đang phát toàn bộ thư mục...');
+      const data = await apiJson('./api/nas/play-folder', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ src: activeNasSrc, path: nasPath, target })
+      });
+      if (!data.success) { toast('⚠️ ' + (data.message || 'Lỗi phát thư mục')); return; }
+      if (target === 'browser' && data.current) playOnBrowserAudio(data.current);
+      toast(`🎵 Đang phát ${data.count} bài trong thư mục!`);
+      loadState();
+      } catch (e) { if (!String(e.message || '').startsWith('AUTH_')) toast('❌ Lỗi kết nối máy chủ!'); }
+    }
+
+    async function loadState() {
+      if (stateInFlight) return; stateInFlight = true;
+      try {
+        const data = await apiJson('./api/state');
+        if (!data.success) return;
+        if (Date.now() < seekLockUntil) {
+          data.elapsed = seekLockPos;
+        }
+        appState = data;
+        isAdmin = !!data.is_admin;
+        isHaAddon = !!data.is_ha_addon;
+        document.getElementById('qCount').textContent = (data.queue || []).length;
+        const cur = data.current;
+        const badge = document.getElementById('heroStatus');
+        const vinyl = document.getElementById('heroVinyl');
+        if (cur) {
+          document.getElementById('nowTitle').textContent = cur.title || 'Đang phát';
+          document.getElementById('nowSub').textContent = cur.channel || 'TBV Media';
+          vinyl.innerHTML = cur.thumb ? `<img src="${esc(cur.thumb)}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" onerror="this.parentElement.innerHTML='<span style=&quot;font-size:20px;&quot;>🎵</span>'">` : '<span style="font-size:20px;">🎵</span>';
+          const isPlaying = (document.getElementById('targetSel').value === 'browser') ? (!browserAudio.paused && !!browserAudio.src) : (data.mpd_state === 'play');
+          heroIsPlaying = isPlaying;
+          const pbtn = document.getElementById('playToggleBtn');
+          if (pbtn) pbtn.textContent = isPlaying ? '⏸' : '▶';
+          badge.textContent = isPlaying ? 'ĐANG PHÁT' : (data.mpd_state === 'pause' ? 'ĐÃ TẠM DỪNG' : 'SẴN SÀNG');
+          vinyl.classList.toggle('spin', isPlaying);
+          updateTechBadge(cur);
+        }
+        if (document.getElementById('targetSel').value !== 'browser' && typeof data.volume === 'number' && Date.now() > volLockUntil) {
+          document.getElementById('volRange').value = data.volume;
+          document.getElementById('volLabel').textContent = data.volume + '%';
+        }
+        renderProgress();
+        const qSig = JSON.stringify((data.queue || []).map(x => x.id));
+        const fSig = JSON.stringify((data.favorites || []).map(x => x.id));
+        if (activeTab === 'library' && ((librarySubTab === 'queue' && qSig !== lastQueueSig) || (librarySubTab === 'fav' && fSig !== lastFavSig))) renderTab();
+        lastQueueSig = qSig; lastFavSig = fSig;
+      } catch (e) {} finally { stateInFlight = false; }
+    }
+
+    function setupInfiniteScroll() {
+      if (scrollObs) { scrollObs.disconnect(); scrollObs = null; }
+      const sentinel = document.getElementById('scrollSentinel');
+      if (!sentinel || activeTab !== 'discover' || !feedHasMore) return;
+      scrollObs = new IntersectionObserver(entries => {
+        if (entries.some(e => e.isIntersecting) && !feedLoading && feedHasMore && activeTab === 'discover') {
+          loadMore();
+        }
+      }, { rootMargin: '320px' });
+      scrollObs.observe(sentinel);
+    }
+
+    function buildCardHtml(it, favIds) {
+      const enc = encArg(JSON.stringify(it));
+      const liked = favIds.has(it.id);
+      return `<div class="vcard">
+        <div class="thumb-wrap" onclick="playVideo('${enc}')">
+          <img src="${esc(it.thumb || '')}" loading="lazy" onerror="this.style.display='none'">
+          <span class="pf-badge" data-pf-vid="${esc(it.id)}" style="position:absolute;top:6px;left:6px;padding:2px 6px;border-radius:6px;font-size:10px;font-weight:700;background:rgba(15,23,42,0.75);color:#cbd5e1;backdrop-filter:blur(4px);pointer-events:none;display:none;"></span>
+          ${it.duration ? `<span class="dur-badge">${fmtDur(it.duration)}</span>` : ''}
+        </div>
+        <div class="vbody">
+          <div class="vtitle">${esc(it.title)}</div>
+          <div class="vsub">${esc(it.channel)}${it.views ? ' • ' + fmtViews(it.views) : ''}</div>
+          <div class="vacts">
+            <button class="abtn primary" onclick="playItem('${enc}','now')">🎵 Nghe</button>
+            <button class="abtn" onclick="playVideo('${enc}')">🎬 Xem</button>
+            <button class="abtn icon" onclick="playItem('${enc}','queue')" title="Thêm hàng chờ">＋</button>
+            <button class="abtn icon" onclick="toggleFav('${enc}')" title="Yêu thích">${liked ? '❤️' : '🤍'}</button>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    async function loadCategory(cat, limit = 12, forceFresh = false) {
+      const seq = ++feedSeq; loadMoreSkip = 0;
+      currentCat = cat;
+      currentQuery = '';
+      feedPage = 0;
+      feedHasMore = true;
+      feedLoading = true;
+      if (forceFresh) feedSeed = Math.floor(Math.random() * 10000);
+      else feedSeed = (feedSeed + 1) % 10000;
+      feedItems = [];
+      feedSeenIds = new Set();
+      document.querySelectorAll('.cat-pill').forEach(b => b.classList.toggle('active', b.dataset.cat === cat));
+      document.getElementById('contentArea').innerHTML = '<div class="empty">⏳ Đang tải video mới...</div>';
+      try {
+        const data = await apiJson(`./api/feed?cat=${encodeURIComponent(cat)}&page=0&seed=${feedSeed}&limit=${limit}`);
+        if (seq !== feedSeq) return;
+        if (!data.success) {
+          document.getElementById('contentArea').innerHTML = `<div class="empty" style="color:#fb7185;">⚠️ ${esc(data.message || 'Lỗi tải YouTube')}</div>`;
+          return;
+        }
+        const incoming = data.items || [];
+        feedHasMore = data.has_more !== false;
+        for (const it of incoming) {
+          if (!feedSeenIds.has(it.id)) { feedSeenIds.add(it.id); feedItems.push(it); }
+        }
+        renderTab();
+      } catch (e) {
+        document.getElementById('contentArea').innerHTML = '<div class="empty">⚠️ Không tải được YouTube!</div>';
+      } finally {
+        if (seq === feedSeq) feedLoading = false;
+      }
+    }
+
+    async function doSearch(limit = 16) {
+      const q = document.getElementById('searchInput').value.trim();
+      if (!q) { loadCategory(currentCat, 12, true); return; }
+      const seq = ++feedSeq; loadMoreSkip = 0;
+      currentQuery = q;
+      feedPage = 0;
+      feedHasMore = true;
+      feedLoading = true;
+      feedItems = [];
+      feedSeenIds = new Set();
+      document.getElementById('contentArea').innerHTML = '<div class="empty">🔍 Đang tìm kiếm...</div>';
+      try {
+        const data = await apiJson(`./api/search?q=${encodeURIComponent(q)}&limit=${limit}`);
+        if (seq !== feedSeq) return;
+        const incoming = data.items || [];
+        for (const it of incoming) {
+          if (!feedSeenIds.has(it.id)) { feedSeenIds.add(it.id); feedItems.push(it); }
+        }
+        feedHasMore = incoming.length >= 12 && limit < 40;
+        renderTab();
+      } catch (e) {
+        document.getElementById('contentArea').innerHTML = '<div class="empty">⚠️ Lỗi tìm kiếm!</div>';
+      } finally {
+        if (seq === feedSeq) feedLoading = false;
+      }
+    }
+
+    async function loadMore() {
+      if (feedLoading || !feedHasMore) return;
+      const seq = feedSeq;
+      feedLoading = true;
+      const st = document.getElementById('scrollSentinel');
+      if (st) st.innerHTML = '⏳ Đang tự động tải thêm video mới...';
+      try {
+        let incoming = [];
+        if (currentQuery) {
+          const nxtLimit = Math.min(40, feedItems.length + 12);
+          const data = await apiJson(`./api/search?q=${encodeURIComponent(currentQuery)}&limit=${nxtLimit}`);
+          if (seq !== feedSeq) return;
+          incoming = data.items || [];
+          feedHasMore = nxtLimit < 40 && incoming.length > feedItems.length;
+        } else {
+          feedPage += 1;
+          const data = await apiJson(`./api/feed?cat=${encodeURIComponent(currentCat)}&page=${feedPage}&seed=${feedSeed}&limit=12`);
+          if (seq !== feedSeq) return;
+          incoming = data.items || [];
+          feedHasMore = data.has_more !== false;
+        }
+        const added = [];
+        for (const it of incoming) {
+          if (!feedSeenIds.has(it.id)) { feedSeenIds.add(it.id); feedItems.push(it); added.push(it); }
+        }
+        const gridEl = document.getElementById('videoGridBox');
+        if (gridEl && added.length) {
+          const favIds = new Set((appState.favorites || []).map(f => f.id));
+          gridEl.insertAdjacentHTML('beforeend', added.map(it => buildCardHtml(it, favIds)).join(''));
+          triggerPrefetch(added, false);
+        } else if (!added.length && !currentQuery && feedHasMore && loadMoreSkip < 2) {
+          loadMoreSkip++;
+          feedLoading = false;
+          return loadMore();
+        }
+        if (st) st.innerHTML = feedHasMore ? '⬇️ Kéo xuống để tải thêm...' : '✅ Đã hiển thị hết danh sách — bấm 🔀 Đổi video mới ở trên nhé!';
+      } catch (e) {
+        if (st) st.innerHTML = '<button class="abtn" style="padding:8px 18px;" onclick="loadMore()">🔄 Thử tải thêm lại</button>';
+      } finally {
+        feedLoading = false;
+      }
+    }
+
+    async function loadRadio() {
+      try {
+      const data = await apiJson('./api/radio');
+      radioStations = data.items || [];
+      if (activeTab === 'radio') renderTab();
+      } catch (e) { if (!String(e.message || '').startsWith('AUTH_')) toast('❌ Lỗi kết nối máy chủ!'); }
+    }
+
+    let librarySubTab = 'queue', historySelectedDate = 'all', historySearchQ = '', historyLoading = false;
+    let historyData = { today: '', min_date: '', selected_date: 'all', total: 0, dates: [], items: [] };
+    function recordHistory(item, playMode = 'audio') {
+      if (!item || !item.id) return;
+      apiJson('./api/history/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ item, play_mode: playMode }) }).catch(() => {});
+    }
+    async function loadHistory(dStr = historySelectedDate, qStr = historySearchQ) {
+      historySelectedDate = dStr || 'all'; historySearchQ = qStr || ''; historyLoading = true;
+      if (activeTab === 'history') renderTab();
+      try { const d = await apiJson(`./api/history?date=${encodeURIComponent(historySelectedDate)}&q=${encodeURIComponent(historySearchQ)}`); if (d && d.success) historyData = d; } catch (_) {}
+      historyLoading = false; if (activeTab === 'history') renderTab();
+    }
+    async function deleteHistory(scope, payload = {}) {
+      if (scope === 'all' && !confirm('Xóa toàn bộ lịch sử 30 ngày?')) return;
+      if (scope === 'date' && !confirm('Xóa lịch sử ngày ' + (payload.date || '') + '?')) return;
+      try { await apiJson('./api/history/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope, ...payload }) }); await loadHistory(historySelectedDate, historySearchQ); } catch (_) {}
+    }
+    function setLibrarySubTab(sub) { librarySubTab = (sub === 'fav') ? 'fav' : 'queue'; renderTab(); }
+    function fmtDateVN(iso) {
+      if (!iso || iso.length < 10) return iso || '';
+      const [y, m, d] = iso.split('-');
+      if (iso === historyData.today) return `Hôm nay (${d}/${m})`;
+      if (historyData.today) { const dt = new Date(historyData.today + 'T00:00:00'); dt.setDate(dt.getDate() - 1); if (iso === dt.toISOString().slice(0, 10)) return `Hôm qua (${d}/${m})`; }
+      return `${d}/${m}/${y}`;
+    }
+    function renderHistoryTab() {
+      const today = historyData.today || '';
+      let yest = '';
+      if (today) { const dt = new Date(today + 'T00:00:00'); dt.setDate(dt.getDate() - 1); yest = dt.toISOString().slice(0, 10); }
+      const dates = historyData.dates || [], items = historyData.items || [];
+      const cs = (a) => a ? 'background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700;' : 'background:var(--card);color:var(--text);border:1px solid var(--border);';
+      const qChips = [`<button class="abtn" style="flex:0 0 auto;padding:6px 11px;${cs(historySelectedDate==='all')}" onclick="loadHistory('all')">Tất cả (${historyData.total||0})</button>`,
+        today ? `<button class="abtn" style="flex:0 0 auto;padding:6px 11px;${cs(historySelectedDate===today)}" onclick="loadHistory('${today}')">Hôm nay</button>` : '',
+        yest ? `<button class="abtn" style="flex:0 0 auto;padding:6px 11px;${cs(historySelectedDate===yest)}" onclick="loadHistory('${yest}')">Hôm qua</button>` : ''].filter(Boolean).join('');
+      const dChips = dates.slice(0, 14).map(d => `<button class="abtn" style="flex:0 0 auto;padding:4px 9px;font-size:11.5px;${cs(historySelectedDate===d.date)}" onclick="loadHistory('${d.date}')">${d.date.slice(8,10)}/${d.date.slice(5,7)} (${d.count})</button>`).join('');
+      const clrBtn = (historySelectedDate !== 'all' && items.length) ? `<button class="abtn" style="flex:0 0 auto;padding:5px 10px;font-size:12px;" onclick="deleteHistory('date',{date:'${historySelectedDate}'})">🗑️ Xóa ngày này</button>` : ((historyData.total||0) ? `<button class="abtn" style="flex:0 0 auto;padding:5px 10px;font-size:12px;" onclick="deleteHistory('all')">🗑️ Xóa hết</button>` : '');
+      let body = '';
+      if (historyLoading && !items.length) body = '<div class="empty">⏳ Đang tải lịch sử...</div>';
+      else if (!items.length) body = '<div class="empty">Chưa có lịch sử nghe/xem nào.</div>';
+      else {
+        let curD = ''; const rows = [];
+        for (const it of items) {
+          if (historySelectedDate === 'all' && it.date_vn !== curD) { curD = it.date_vn; rows.push(`<div style="font-size:12.5px;font-weight:700;color:var(--muted);margin:12px 2px 6px;display:flex;justify-content:space-between;align-items:center;"><span>📅 ${esc(fmtDateVN(curD))}</span><button class="abtn" style="flex:0 0 auto;padding:2px 8px;font-size:11px;" onclick="deleteHistory('date',{date:'${esc(curD)}'})">Xóa ngày</button></div>`); }
+          const enc = encArg(JSON.stringify({ id: it.id, type: it.type, title: it.title, channel: it.channel, thumb: it.thumb, duration: it.duration, src: it.src }));
+          const bg = it.type === 'nas' ? '📂 NAS' : (it.type === 'radio' ? '📻 Radio' : '▶️ YouTube');
+          const isVH = (it.type==='nas' && it.play_mode==='video');
+          const clickFn = isVH ? `playVideo('${enc}')` : `playItem('${enc}','now')`;
+          rows.push(`<div class="qrow" style="gap:10px;"><div style="cursor:pointer;display:flex;align-items:center;gap:10px;flex:1;min-width:0;" onclick="${clickFn}">${renderArtThumb(it.thumb, it.type==='radio'?'📻':(isVH?'🎬':'🎵'), 'rgba(255,45,85,0.14)')}<div class="qmeta"><div class="vtitle" style="-webkit-line-clamp:1;">${esc(it.title)}</div><div class="vsub">${esc(it.time_vn||'')} · ${bg}${it.channel?' · '+esc(it.channel):''}</div></div></div><div style="display:flex;gap:5px;flex-shrink:0;"><button class="abtn primary" style="flex:0 0 auto;padding:6px 9px;" onclick="${clickFn}" title="Phát lại">▶️</button>${(it.type==='youtube'||isVH)?`<button class="abtn" style="flex:0 0 auto;padding:6px 9px;" onclick="playVideo('${enc}')" title="Xem Video">🎬</button>`:''}<button class="abtn" style="flex:0 0 auto;padding:6px 8px;" onclick="deleteHistory('item',{id:decodeURIComponent('${encArg(it.id)}'),type:'${esc(it.type)}',date:'${esc(it.date_vn||'')}'})" title="Xóa">✕</button></div></div>`);
+        }
+        body = '<div class="qlist">' + rows.join('') + '</div>';
+      }
+      return `<div class="sec-head" style="flex-wrap:wrap;gap:8px;"><h2>🕒 Lịch sử (30 ngày)</h2>${clrBtn}</div><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px;">${qChips}<input id="histDatePicker" type="date" value="${historySelectedDate!=='all'?esc(historySelectedDate):''}" min="${esc(historyData.min_date||'')}" max="${esc(today)}" onchange="loadHistory(this.value||'all')" style="padding:5px 8px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:12px;"></div>${dChips?`<div style="display:flex;gap:5px;overflow-x:auto;padding-bottom:6px;margin-bottom:8px;">${dChips}</div>`:''}<div style="display:flex;gap:6px;margin-bottom:10px;"><input id="histSearchInp" type="text" value="${esc(historySearchQ)}" placeholder="🔍 Tìm bài đã nghe..." onkeydown="if(event.key==='Enter'&&!event.isComposing) loadHistory(historySelectedDate,this.value.trim())" style="flex:1;padding:7px 10px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:13px;"><button class="abtn" style="flex:0 0 auto;padding:7px 12px;" onclick="loadHistory(historySelectedDate,(document.getElementById('histSearchInp')||{}).value||'')">Tìm</button></div>${body}`;
+    }
+    function switchTab(tab) {
+      if (tab === 'queue' || tab === 'fav') { librarySubTab = tab; tab = 'library'; }
+      activeTab = tab;
+      document.querySelectorAll('.bnav button').forEach(b => b.classList.remove('active'));
+      const nb = document.getElementById('nav-' + tab);
+      if (nb) nb.classList.add('active');
+      document.getElementById('discoverControls').style.display = (tab === 'discover') ? 'block' : 'none';
+      if (tab === 'nas' && !nasLoaded) { loadNas(''); return; }
+      if (tab === 'radio' && !radioStations.length) { loadRadio(); return; }
+      if (tab === 'history') { loadHistory(historySelectedDate, historySearchQ); return; }
+      if (tab === 'settings') {
+        Promise.all([loadNasSources(), loadHaConfig(), loadTargets()]).then(renderTab);
+        return;
+      }
+      renderTab();
+    }
+
+    function renderGrid(items, heading, showLoadMore = false) {
+      const favIds = new Set((appState.favorites || []).map(f => f.id));
+      const shuffleBtn = (showLoadMore && !currentQuery) ? `<button class="abtn" style="flex:0 0 auto;padding:6px 12px;" onclick="loadCategory(currentCat, 12, true)">🔀 Đổi video mới</button>` : '';
+      if (!items.length) return `<div class="sec-head"><h2>${esc(heading)}</h2>${shuffleBtn}</div><div class="empty">Chưa có nội dung nào.</div>`;
+      const cards = items.map(it => buildCardHtml(it, favIds)).join('');
+      const sentinelHtml = showLoadMore ? `<div id="scrollSentinel" style="text-align:center;padding:18px 8px;font-size:12.5px;color:var(--muted);">${feedHasMore ? '⬇️ Kéo xuống để tự động tải thêm video...' : '✅ Đã hết danh sách'}</div>` : '';
+      return `<div class="sec-head"><h2>${esc(heading)}</h2>${shuffleBtn}</div><div class="grid" id="videoGridBox">${cards}</div>${sentinelHtml}`;
+    }
+
+    function renderList(items, isQueue = false) {
+      if (!items.length) return '<div class="empty">Danh sách đang trống.</div>';
+      return '<div class="qlist">' + items.map((it, idx) => {
+        const enc = encArg(JSON.stringify(it));
+        return `<div class="qrow">
+          ${renderArtThumb(it.thumb, it.type === 'radio' ? '📻' : '🎵', 'rgba(255,45,85,0.14)')}
+          <div class="qmeta"><div class="vtitle" style="-webkit-line-clamp:1;">${esc(it.title)}</div><div class="vsub">${esc(it.channel)}</div></div>
+          ${isQueue
+            ? `<button class="abtn primary" style="flex:0 0 64px;" onclick="ctrl('play_index',{index:${idx}})">▶ Phát</button><button class="abtn icon" onclick="ctrl('remove_queue',{index:${idx}})">✕</button>`
+            : `<button class="abtn primary" style="flex:0 0 66px;" onclick="playItem('${enc}','now')">▶ Nghe</button>`
+          }
+        </div>`;
+      }).join('') + '</div>';
+    }
+
+    let heroIsPlaying = false;
+    const probeCache = {};
+    let lastProbeKey = '';
+    let nasSearchQuery = '';
+    let nasSearchResults = null;
+    let nasSearchLoading = false;
+    let nasSearchTimer = null;
+
+    function togglePlayState() {
+      if (isNativeCastConnected()) {
+        const pbtn = document.getElementById('playToggleBtn');
+        if (heroIsPlaying) {
+          heroIsPlaying = false;
+          if (pbtn) pbtn.textContent = '▶';
+          window.TBVNative.castControl('pause', 0);
+        } else {
+          heroIsPlaying = true;
+          if (pbtn) pbtn.textContent = '⏸';
+          window.TBVNative.castControl('play', 0);
+        }
+        return;
+      }
+      const pbtn = document.getElementById('playToggleBtn');
+      if (heroIsPlaying) {
+        heroIsPlaying = false;
+        if (pbtn) pbtn.textContent = '▶';
+        ctrl('pause');
+      } else {
+        heroIsPlaying = true;
+        if (pbtn) pbtn.textContent = '⏸';
+        ctrl('resume');
+      }
+    }
+
+    async function updateTechBadge(cur) {
+      const el = document.getElementById('nowTech');
+      if (!el || !cur) return;
+      if (cur.type === 'radio') {
+        el.textContent = '📻 VOV Live · MP3 · Stereo';
+        el.style.display = 'inline-flex';
+        return;
+      }
+      if (cur.type !== 'nas' || !cur.id) {
+        el.textContent = (document.getElementById('targetSel')?.value === 'browser') ? '🎧 YouTube Audio · AAC/M4A · Direct Range' : '🎧 YouTube Audio · MP3 · 192 kbps · 44.1 kHz · Stereo';
+        el.style.display = 'inline-flex';
+        return;
+      }
+      function renderQualityPill(el, info) {
+        if (!info || !info.summary) { el.style.display = 'none'; return; }
+        let bHtml = '';
+        if (info.badge) {
+          const bg = info.tier === 'hires'
+            ? 'linear-gradient(135deg,#f59e0b,#eab308);color:#111827;'
+            : (info.tier === 'dts'
+              ? 'linear-gradient(135deg,#8b5cf6,#6366f1);color:#fff;'
+              : 'rgba(56,189,248,0.22);color:#38bdf8;border:1px solid rgba(56,189,248,0.45);');
+          bHtml = `<span style="display:inline-flex;align-items:center;padding:1px 6px;border-radius:5px;font-size:10px;font-weight:800;letter-spacing:0.3px;margin-right:6px;background:${bg}">${esc(info.badge)}</span>`;
+        }
+        el.innerHTML = bHtml + '🎧 ' + esc(info.summary);
+        el.style.display = 'inline-flex';
+      }
+      const key = `${cur.src || activeNasSrc}|${cur.id}`;
+      if (probeCache[key]) {
+        const info = probeCache[key];
+        renderQualityPill(el, info);
+        if ((!cur.duration || cur.duration <= 0) && info.duration > 0) {
+          cur.duration = info.duration;
+          renderProgress();
+        }
+        return;
+      }
+      if (lastProbeKey === key) return;
+      lastProbeKey = key;
+      try {
+        const res = await fetch(`./api/nas/probe?src=${encodeURIComponent(cur.src || activeNasSrc)}&path=${encodeURIComponent(cur.id)}`);
+        const data = await res.json();
+        if (data.success && data.info) {
+          probeCache[key] = data.info;
+          if (appState.current && `${appState.current.src || activeNasSrc}|${appState.current.id}` === key) {
+            renderQualityPill(el, data.info);
+            if ((!appState.current.duration || appState.current.duration <= 0) && data.info.duration > 0) {
+              appState.current.duration = data.info.duration;
+              renderProgress();
+            }
+          }
+        }
+      } catch (e) {}
+    }
+
+    function onNasSourceSelect(srcId) {
+      nasSearchResults = null;
+      loadNas('', srcId);
+      if (nasSearchQuery.trim()) runNasSearch(nasSearchQuery.trim());
+    }
+
+    function onNasSearchInput(val) {
+      nasSearchQuery = val;
+      const clr = document.getElementById('nasClearBtn');
+      if (clr) clr.style.display = val ? 'inline-block' : 'none';
+      clearTimeout(nasSearchTimer);
+      const q = val.trim();
+      if (!q) {
+        nasSearchResults = null;
+        nasSearchLoading = false;
+        renderNasBody();
+        return;
+      }
+      nasSearchTimer = setTimeout(() => runNasSearch(q), 280);
+    }
+
+    function clearNasSearch() {
+      const inp = document.getElementById('nasSearchInp');
+      if (inp) { inp.value = ''; inp.focus(); }
+      onNasSearchInput('');
+    }
+
+    async function runNasSearch(q) {
+      if (!activeNasSrc) return;
+      const seq = ++nasSearchSeq;
+      nasSearchLoading = true;
+      renderNasBody();
+      try {
+        const data = await apiJson(`./api/nas/search?src=${encodeURIComponent(activeNasSrc)}&q=${encodeURIComponent(q)}`);
+        if (seq !== nasSearchSeq) return;
+        if (nasSearchQuery.trim() === q) {
+          nasSearchResults = data.success ? data : { folders: [], tracks: [], videos: [], total: 0 };
+        }
+      } catch (e) {
+        nasSearchResults = { folders: [], tracks: [], videos: [], total: 0 };
+      } finally {
+        if (seq === nasSearchSeq) { nasSearchLoading = false; renderNasBody(); }
+      }
+    }
+
+    function renderNasBody() {
+      const bodyEl = document.getElementById('nasBodyArea');
+      const actEl = document.getElementById('nasHeadActions');
+      const crumbEl = document.getElementById('nasCrumbArea');
+      if (!bodyEl) return;
+
+      const q = nasSearchQuery.trim();
+      if (q) {
+        if (actEl) actEl.innerHTML = '';
+        if (crumbEl) crumbEl.innerHTML = `<div class="nas-crumb">🔍 Kết quả tìm kiếm cho "<b>${esc(q)}</b>"</div>`;
+        if (nasSearchLoading) {
+          bodyEl.innerHTML = '<div class="empty">⏳ Đang tìm trong toàn bộ kho NAS...</div>';
+          return;
+        }
+        const d = nasSearchResults || { folders: [], tracks: [], videos: [] };
+        bodyEl.innerHTML = buildNasRowsHtml(d, 'Không tìm thấy bài hát, phim hoặc thư mục nào khớp.');
+        return;
+      }
+
+      const parentPath = nasPath.includes('/') ? nasPath.slice(0, nasPath.lastIndexOf('/')) : '';
+      const backBtn = nasPath ? `<button class="abtn" style="flex:0 0 auto;padding:6px 10px;" onclick="loadNas(decodeURIComponent('${encArg(parentPath)}'))">⬅ Lùi</button>` : '';
+      const playAllBtn = (nasData.tracks && nasData.tracks.length) ? `<button class="abtn primary" style="flex:0 0 auto;padding:6px 10px;" onclick="playNasFolder()">▶ Phát hết (${nasData.tracks.length})</button>` : '';
+      if (actEl) actEl.innerHTML = backBtn + playAllBtn;
+      if (crumbEl) crumbEl.innerHTML = nasPath ? `<div class="nas-crumb">📁 ${esc(nasPath.split('/').join(' / '))}</div>` : '';
+      bodyEl.innerHTML = buildNasRowsHtml(nasData, 'Thư mục này chưa có file nhạc hoặc phim.');
+    }
+
+    let favViewMode = (function(){ try { return localStorage.getItem('tbv_fav_view') || 'list'; } catch(_) { return 'list'; } })();
+    let activeSleepMins = 0;
+    const settingsAccOpen = { nas: false, ha: false, dev: false, ytdlp: false };
+
+    function setFavViewMode(mode) {
+      favViewMode = (mode === 'grid') ? 'grid' : 'list';
+      try { localStorage.setItem('tbv_fav_view', favViewMode); } catch (_) {}
+      renderTab();
+    }
+
+    function updateSleepBadge() {
+      const el = document.getElementById('sleepStatusPill');
+      if (!el) return;
+      const until = Number(appState.sleep_until || 0);
+      const rem = Math.max(0, Math.floor(until - Date.now() / 1000));
+      if (until > 0 && rem > 0) {
+        const m = Math.floor(rem / 60);
+        const s = rem % 60;
+        el.textContent = `⏳ Còn ${m}:${String(s).padStart(2, '0')}`;
+        el.classList.add('active');
+      } else {
+        el.textContent = 'Đang tắt';
+        el.classList.remove('active');
+        if (until > 0 && rem <= 0) activeSleepMins = 0;
+      }
+    }
+
+    function renderFavTab(items) {
+      const toggleHtml = `
+        <div class="view-seg">
+          <button class="${favViewMode === 'list' ? 'active' : ''}" onclick="setFavViewMode('list')" title="Dạng danh sách">☰ Danh sách</button>
+          <button class="${favViewMode === 'grid' ? 'active' : ''}" onclick="setFavViewMode('grid')" title="Dạng lưới">⊞ Lưới</button>
+        </div>`;
+      const header = `<div class="sec-head" style="gap:8px;flex-wrap:wrap;"><h2>❤️ Yêu thích (${items.length})</h2>${toggleHtml}</div>`;
+      if (!items.length) return header + '<div class="empty">Chưa có bài hát hay video yêu thích nào. Bấm nút 🤍 trên YouTube hoặc Kho NAS để lưu lại nhé!</div>';
+
+      if (favViewMode === 'list') {
+        const rows = items.map(it => {
+          const enc = encArg(JSON.stringify(it));
+          const isNas = it.type === 'nas';
+          const isNasVideo = isNas && it.media === 'video';
+          const iconBox = renderArtThumb(it.thumb, isNasVideo ? '🎬' : '🎵', isNasVideo ? 'rgba(56,189,248,0.18)' : 'rgba(255,45,85,0.14)', isNasVideo ? 'vid' : '');
+          const actionBtn = isNasVideo
+            ? `<button class="abtn primary" style="flex:0 0 66px;" onclick="playVideo('${enc}')">🎬 Xem</button>`
+            : `<button class="abtn primary" style="flex:0 0 64px;" onclick="playItem('${enc}','now')">▶ Nghe</button>`;
+          const extraBtn = isNasVideo
+            ? ''
+            : `<button class="abtn icon" onclick="playItem('${enc}','queue')" title="Thêm hàng chờ">＋</button>`;
+          return `<div class="qrow">
+            ${iconBox}
+            <div class="qmeta"><div class="vtitle" style="-webkit-line-clamp:1;">${esc(it.title)}</div><div class="vsub">${esc(it.channel || (isNas ? 'Kho NAS' : 'YouTube'))}</div></div>
+            ${actionBtn}
+            ${extraBtn}
+            <button class="abtn icon" onclick="toggleFav('${enc}')" title="Bỏ yêu thích">❤️</button>
+          </div>`;
+        }).join('');
+        return header + `<div class="qlist">${rows}</div>`;
+      }
+
+      // Grid mode supporting both YouTube & NAS items cleanly
+      const cards = items.map(it => {
+        const enc = encArg(JSON.stringify(it));
+        const isNas = it.type === 'nas';
+        const isNasVideo = isNas && it.media === 'video';
+        const thumbHtml = it.thumb
+          ? `<div class="thumb-wrap" onclick="playVideo('${enc}')"><img src="${esc(it.thumb)}" loading="lazy" onerror="this.style.display='none'">${it.duration ? `<span class="dur-badge">${fmtDur(it.duration)}</span>` : ''}</div>`
+          : `<div class="thumb-wrap" onclick="${isNasVideo ? `playVideo('${enc}')` : `playItem('${enc}','now')`}" style="display:flex;align-items:center;justify-content:center;font-size:34px;background:${isNasVideo ? 'linear-gradient(135deg,rgba(56,189,248,0.22),rgba(15,23,42,0.85))' : 'linear-gradient(135deg,rgba(255,45,85,0.22),rgba(15,23,42,0.85))'};">${isNasVideo ? '🎬' : '🎵'}</div>`;
+        const btns = isNasVideo
+          ? `<button class="abtn primary" onclick="playVideo('${enc}')">🎬 Xem</button><button class="abtn icon" onclick="toggleFav('${enc}')" title="Bỏ yêu thích">❤️</button>`
+          : (isNas
+            ? `<button class="abtn primary" onclick="playItem('${enc}','now')">🎵 Nghe</button><button class="abtn icon" onclick="playItem('${enc}','queue')" title="Thêm hàng chờ">＋</button><button class="abtn icon" onclick="toggleFav('${enc}')" title="Bỏ yêu thích">❤️</button>`
+            : `<button class="abtn primary" onclick="playItem('${enc}','now')">🎵 Nghe</button><button class="abtn" onclick="playVideo('${enc}')">🎬 Xem</button><button class="abtn icon" onclick="playItem('${enc}','queue')" title="Thêm hàng chờ">＋</button><button class="abtn icon" onclick="toggleFav('${enc}')" title="Bỏ yêu thích">❤️</button>`);
+        return `<div class="vcard">${thumbHtml}<div class="vbody"><div class="vtitle">${esc(it.title)}</div><div class="vsub">${esc(it.channel || (isNas ? 'Kho NAS' : 'YouTube'))}</div><div class="vacts">${btns}</div></div></div>`;
+      }).join('');
+      return header + `<div class="grid">${cards}</div>`;
+    }
+
+    function buildNasRowsHtml(d, emptyMsg) {
+      const favIds = new Set((appState.favorites || []).map(f => f.id));
+      const folderRows = (d.folders || []).map(f =>
+        `<div class="qrow" style="cursor:pointer;" onclick="nasSearchQuery='';nasSearchResults=null;loadNas(decodeURIComponent('${encArg(f.path)}'))">
+          ${renderArtThumb(f.thumb, '📁', 'rgba(56,189,248,0.14)')}
+          <div class="qmeta"><div class="vtitle" style="-webkit-line-clamp:1;">${esc(f.name)}</div><div class="vsub">${esc(f.sub || 'Thư mục')}</div></div>
+          <span style="color:var(--muted);font-size:16px;">›</span>
+        </div>`
+      ).join('');
+      const videoRows = (d.videos || []).map(it => {
+        const enc = encArg(JSON.stringify(it));
+        const liked = favIds.has(it.id);
+        return `<div class="qrow">
+          ${renderArtThumb(it.thumb, '🎬', 'rgba(56,189,248,0.18)', 'vid')}
+          <div class="qmeta"><div class="vtitle" style="-webkit-line-clamp:1;">${esc(it.title)}</div><div class="vsub">${esc(it.channel)}</div></div>
+          <button class="abtn primary" style="flex:0 0 64px;" onclick="playVideo('${enc}')">🎬 Xem</button>
+          <button class="abtn icon" onclick="toggleFav('${enc}')" title="Yêu thích">${liked ? '❤️' : '🤍'}</button>
+        </div>`;
+      }).join('');
+      const trackRows = (d.tracks || []).map(it => {
+        const enc = encArg(JSON.stringify(it));
+        const liked = favIds.has(it.id);
+        return `<div class="qrow">
+          ${renderArtThumb(it.thumb, '🎵', 'rgba(255,45,85,0.14)')}
+          <div class="qmeta"><div class="vtitle" style="-webkit-line-clamp:1;">${esc(it.title)}</div><div class="vsub">${esc(it.channel)}</div></div>
+          <button class="abtn primary" style="flex:0 0 62px;" onclick="playItem('${enc}','now')">▶ Nghe</button>
+          <button class="abtn icon" onclick="playItem('${enc}','queue')" title="Thêm hàng chờ">＋</button>
+          <button class="abtn icon" onclick="toggleFav('${enc}')" title="Yêu thích">${liked ? '❤️' : '🤍'}</button>
+        </div>`;
+      }).join('');
+      const errBox = nasError ? `<div class="empty" style="color:#fb7185;">⚠️ ${esc(nasError)}</div>` : '';
+      return (folderRows || videoRows || trackRows) ? `<div class="qlist">${folderRows}${videoRows}${trackRows}</div>` : (errBox || `<div class="empty">${esc(emptyMsg)}</div>`);
+    }
+
+    function renderTab() {
+      const box = document.getElementById('contentArea');
+      if (activeTab === 'discover') {
+        const titleMap = { trending:'Video nổi bật', music:'Âm nhạc', bolero:'Nhạc vàng Bolero', remix:'Remix / Nonstop', entertainment:'Giải trí', news:'Tin tức', tech:'Công nghệ' };
+        const head = currentQuery ? `Kết quả: "${currentQuery}"` : (titleMap[currentCat] || 'Video nổi bật');
+        box.innerHTML = renderGrid(feedItems, head, true);
+        setupInfiniteScroll();
+        applyPrefetchBadges();
+        triggerPrefetch(feedItems, true);
+      } else if (activeTab === 'nas') {
+        const srcOpts = nasSources.length
+          ? nasSources.map(s => `<option value="${esc(s.id)}" ${s.id === activeNasSrc ? 'selected' : ''}>${s.kind === 'local' ? '💾' : '🌐'} ${esc(s.name)}</option>`).join('')
+          : '<option value="">Chưa có NAS</option>';
+        if (!document.getElementById('nasSearchInp')) {
+          box.innerHTML = `
+            <div class="nas-head">
+              <div class="nas-head-top">
+                <h2>📂 Kho NAS</h2>
+                <div class="nas-actions" id="nasHeadActions"></div>
+              </div>
+              <div class="nas-toolbar">
+                <select id="nasSrcSel" class="nas-select" onchange="onNasSourceSelect(this.value)">${srcOpts}</select>
+                <div class="nas-search-wrap">
+                  <span style="font-size:13px;opacity:0.75;">🔍</span>
+                  <input id="nasSearchInp" type="text" placeholder="Tìm bài hát, ca sĩ, thư mục..." value="${esc(nasSearchQuery)}" oninput="onNasSearchInput(this.value)" onkeydown="if(event.key==='Enter'&&!event.isComposing) runNasSearch(this.value.trim())">
+                  <button id="nasClearBtn" class="nas-clear-btn" style="display:${nasSearchQuery ? 'inline-block' : 'none'};" onclick="clearNasSearch()" title="Xóa tìm kiếm">✕</button>
+                </div>
+              </div>
+              <div id="nasCrumbArea"></div>
+            </div>
+            <div id="nasBodyArea"></div>`;
+        } else {
+          const sel = document.getElementById('nasSrcSel');
+          if (sel) sel.innerHTML = srcOpts;
+        }
+        renderNasBody();
+      } else if (activeTab === 'radio') {
+        box.innerHTML = `<div class="sec-head"><h2>📻 Đài phát thanh VOV</h2></div>` + renderList(radioStations, false);
+      } else if (activeTab === 'history') {
+        box.innerHTML = renderHistoryTab();
+      } else if (activeTab === 'library') {
+        const qLen = (appState.queue||[]).length, fLen = (appState.favorites||[]).length;
+        const sb = `<div style="display:flex;gap:8px;margin-bottom:12px;"><button class="abtn ${librarySubTab==='queue'?'primary':''}" style="flex:1;padding:8px 10px;font-weight:700;" onclick="setLibrarySubTab('queue')">📋 Hàng chờ (${qLen})</button><button class="abtn ${librarySubTab==='fav'?'primary':''}" style="flex:1;padding:8px 10px;font-weight:700;" onclick="setLibrarySubTab('fav')">❤️ Yêu thích (${fLen})</button></div>`;
+        if (librarySubTab === 'fav') { box.innerHTML = sb + renderFavTab(appState.favorites || []); applyPrefetchBadges(); triggerPrefetch(appState.favorites || [], true); }
+        else { const clr = qLen ? `<button class="abtn primary" style="flex:0 0 auto;padding:6px 12px;" onclick="ctrl('clear_queue')">🗑️ Xóa hết</button>` : ''; box.innerHTML = sb + `<div class="sec-head"><h2>📋 Hàng chờ</h2>${clr}</div>` + renderList(appState.queue, true); triggerPrefetch(appState.queue, true); }
+      } else if (activeTab === 'settings') {
+        const curThemeMode = window.TBVMediaTheme ? window.TBVMediaTheme.get() : 'dark';
+        const themeCard = `
+          <div class="vcard" style="padding:14px 16px;gap:10px;">
+            <b style="font-size:14px;color:var(--cyan);">🎨 Giao diện (Đồng bộ TBV Smart)</b>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="abtn ${curThemeMode==='dark'?'primary':''}" data-media-theme-btn="dark" style="flex:1;min-width:80px;padding:8px;" onclick="window.TBVMediaTheme&&window.TBVMediaTheme.set('dark')">🌙 Tối</button>
+              <button class="abtn ${curThemeMode==='light'?'primary':''}" data-media-theme-btn="light" style="flex:1;min-width:80px;padding:8px;" onclick="window.TBVMediaTheme&&window.TBVMediaTheme.set('light')">☀️ Sáng</button>
+              <button class="abtn ${curThemeMode==='auto'?'primary':''}" data-media-theme-btn="auto" style="flex:1;min-width:92px;padding:8px;" onclick="window.TBVMediaTheme&&window.TBVMediaTheme.set('auto')">📱 Theo máy</button>
+            </div>
+          </div>`;
+
+        const until = Number(appState.sleep_until || 0);
+        const sleepActive = until > (Date.now() / 1000);
+        const sleepCard = `
+          <div class="vcard" style="padding:14px 16px;gap:10px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <b style="font-size:14px;color:var(--cyan);">⏰ Hẹn giờ tự động tắt nhạc</b>
+              <span id="sleepStatusPill" class="sleep-pill ${sleepActive ? 'active' : ''}">Đang tắt</span>
+            </div>
+            <div style="display:flex;gap:7px;flex-wrap:wrap;">
+              ${[15, 30, 60, 90].map(m => `<button class="abtn ${sleepActive && activeSleepMins === m ? 'primary' : ''}" style="flex:1;min-width:70px;padding:8px;" onclick="setSleep(${m})">${m} phút</button>`).join('')}
+              <button class="abtn" style="flex:1;min-width:92px;padding:8px;color:#fb7185;" onclick="setSleep(0)">✕ Hủy</button>
+            </div>
+          </div>`;
+
+        const eqCard = buildEqCardHtml();
+        if (!isAdmin) {
+          box.innerHTML = `<div class="sec-head"><h2>⚙️ Cài đặt cá nhân</h2></div><div style="display:flex;flex-direction:column;gap:12px;">${eqCard}${themeCard}${sleepCard}</div>`;
+          updateSleepBadge();
+          return;
+        }
+
+        const srcListHtml = nasSources.length ? nasSources.map(s => `
+          <div class="src-item">
+            <div>
+              <div style="font-size:13.5px;font-weight:700;">${s.kind === 'local' ? '💾' : '🌐'} ${esc(s.name)}</div>
+              <div style="font-size:11.5px;color:var(--muted);">${s.kind === 'local' ? esc(s.path) : esc(`\\\\${s.host}\\${s.share}` + (s.subfolder ? '\\' + s.subfolder : ''))}</div>
+            </div>
+            <button class="abtn" style="flex:0 0 auto;padding:6px 10px;color:#fb7185;" data-sid="${esc(s.id)}" onclick="deleteNasSource(this.dataset.sid)">🗑️ Xóa</button>
+          </div>`).join('') : '<div style="font-size:12px;color:var(--muted);">Chưa có nguồn NAS nào.</div>';
+
+        const addFieldsHtml = newNasKind === 'local' ? `
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">
+            <div><label style="font-size:11px;color:var(--muted);">Tên hiển thị</label><input id="newNasName" class="s-inp" placeholder="VD: Ổ Cứng Phim"></div>
+            <div><label style="font-size:11px;color:var(--muted);">Đường dẫn thư mục trên máy chủ</label><input id="newNasLocalPath" class="s-inp" placeholder="/mnt/Nas"></div>
+          </div>` : `
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;">
+            <div><label style="font-size:11px;color:var(--muted);">Tên hiển thị</label><input id="newNasName" class="s-inp" placeholder="VD: NAS Phòng Khách"></div>
+            <div><label style="font-size:11px;color:var(--muted);">IP NAS</label><input id="newNasHost" class="s-inp" placeholder="192.168.1.20"></div>
+            <div><label style="font-size:11px;color:var(--muted);">Tên Share</label><input id="newNasShare" class="s-inp" placeholder="Nas"></div>
+            <div><label style="font-size:11px;color:var(--muted);">Thư mục con (tùy chọn)</label><input id="newNasSub" class="s-inp" placeholder="NHAC"></div>
+            <div><label style="font-size:11px;color:var(--muted);">Tài khoản SMB</label><input id="newNasUser" class="s-inp" placeholder="admin"></div>
+            <div><label style="font-size:11px;color:var(--muted);">Mật khẩu SMB</label><input id="newNasPass" type="password" class="s-inp" placeholder="Mật khẩu SMB"></div>
+          </div>`;
+
+        const haCardHtml = !isHaAddon ? `
+          <details class="s-acc" ${settingsAccOpen.ha ? 'open' : ''} ontoggle="settingsAccOpen.ha=this.open">
+            <summary><span>🔗 2. Kết nối Home Assistant &amp; Loa MPD</span><span class="chev">▼</span></summary>
+            <div class="s-acc-body">
+              <div style="font-size:12px;color:var(--muted);">Nhập URL Home Assistant + Long-Lived Access Token để kéo Tivi, Loa BLE, Google Home vào danh sách thiết bị.</div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">
+                <div><label style="font-size:11px;color:var(--muted);">URL Home Assistant</label><input id="haUrlInp" class="s-inp" value="${esc(haCfg.url)}" placeholder="http://192.168.1.10:8123"></div>
+                <div><label style="font-size:11px;color:var(--muted);">Long-Lived Access Token</label><input id="haTokInp" type="password" class="s-inp" placeholder="${haCfg.has_token ? '(đã lưu — dán mới để đổi)' : 'Dán Token từ Hồ sơ HA'}"></div>
+                <div><label style="font-size:11px;color:var(--muted);">IP LAN máy chủ Media</label><input id="haLanIpInp" class="s-inp" value="${esc(haCfg.lan_ip)}" placeholder="192.168.1.20"></div>
+                <div><label style="font-size:11px;color:var(--muted);">MPD Loa 3.5mm Host</label><input id="mpd35HostInp" class="s-inp" value="${esc(haCfg.mpd_35_host)}" placeholder="Để trống nếu dùng qua HA"></div>
+                <div><label style="font-size:11px;color:var(--muted);">MPD 3.5mm Port</label><input id="mpd35PortInp" type="number" class="s-inp" value="${esc(haCfg.mpd_35_port)}"></div>
+                <div><label style="font-size:11px;color:var(--muted);">MPD Loa BLE Host (tùy chọn)</label><input id="mpdBtHostInp" class="s-inp" value="${esc(haCfg.mpd_bt_host)}" placeholder="Để trống nếu dùng qua HA"></div>
+                <div><label style="font-size:11px;color:var(--muted);">MPD BLE Port</label><input id="mpdBtPortInp" type="number" class="s-inp" value="${esc(haCfg.mpd_bt_port)}"></div>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px;">
+                <button class="abtn primary" style="flex:0 0 auto;padding:9px 16px;" onclick="saveHaConfig()">🔌 Kiểm tra &amp; Lưu kết nối HA</button>
+                <span id="haTestStatus" style="font-size:12px;color:var(--cyan);"></span>
+              </div>
+            </div>
+          </details>` : '';
+
+        const hiddenSet = new Set(hiddenTargetsCache);
+        const devChecks = allTargetsCache.map(t => {
+          const checked = !hiddenSet.has(t.id) ? 'checked' : '';
+          return `<label style="display:flex;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--border);padding:9px 11px;border-radius:10px;cursor:pointer;font-size:13px;">
+            <input type="checkbox" class="devMgrChk" value="${esc(t.id)}" ${checked} style="width:16px;height:16px;accent-color:#ff2d55;">
+            <span>${esc(t.name)}</span>
+          </label>`;
+        }).join('');
+
+        box.innerHTML = `
+          <div class="sec-head"><h2>⚙️ Cài đặt hệ thống TBV Media</h2></div>
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            ${eqCard}
+            ${themeCard}
+            ${sleepCard}
+
+            <details class="s-acc" ${settingsAccOpen.nas ? 'open' : ''} ontoggle="settingsAccOpen.nas=this.open">
+              <summary><span>📂 1. Quản lý nguồn NAS &amp; Thư mục (${nasSources.length})</span><span class="chev">▼</span></summary>
+              <div class="s-acc-body">
+                <div style="display:flex;flex-direction:column;gap:7px;">${srcListHtml}</div>
+                <div style="border-top:1px solid var(--border);padding-top:10px;margin-top:4px;display:flex;flex-direction:column;gap:8px;">
+                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <span style="font-size:12.5px;font-weight:700;white-space:nowrap;">➕ Thêm nguồn mới:</span>
+                    <select id="newNasKindSel" class="s-inp" style="flex:1;min-width:170px;margin-top:0;" onchange="newNasKind=this.value;settingsAccOpen.nas=true;renderTab();">
+                      <option value="smb" ${newNasKind === 'smb' ? 'selected' : ''}>🌐 NAS SMB (Mạng LAN)</option>
+                      <option value="local" ${newNasKind === 'local' ? 'selected' : ''}>💾 Thư mục cục bộ</option>
+                    </select>
+                  </div>
+                  ${addFieldsHtml}
+                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <button class="abtn primary" style="flex:0 0 auto;padding:9px 16px;" onclick="addNasSource()">🔌 Kiểm tra &amp; Thêm nguồn NAS</button>
+                    <span id="nasAddStatus" style="font-size:12px;color:var(--cyan);"></span>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            ${haCardHtml}
+
+            <details class="s-acc" ${settingsAccOpen.dev ? 'open' : ''} ontoggle="settingsAccOpen.dev=this.open">
+              <summary><span>🎚️ ${isHaAddon ? '2' : '3'}. Quản lý Ẩn / Hiện thiết bị phát (Loa &amp; Tivi)</span><span class="chev">▼</span></summary>
+              <div class="s-acc-body">
+                <div style="font-size:12px;color:var(--muted);">Bỏ tích những thiết bị trùng hoặc không dùng để danh sách chọn loa gọn gàng hơn:</div>
+                <div style="display:flex;flex-direction:column;gap:7px;">${devChecks}</div>
+                <div><button class="abtn primary" style="flex:0 0 auto;padding:9px 16px;" onclick="saveDevManager()">💾 Lưu danh sách thiết bị</button></div>
+              </div>
+            </details>
+
+            <details class="s-acc" ${settingsAccOpen.ytdlp ? 'open' : ''} ontoggle="settingsAccOpen.ytdlp=this.open">
+              <summary><span>🔄 ${isHaAddon ? '3' : '4'}. Bảo trì bộ giải mã YouTube (yt-dlp)</span><span class="chev">▼</span></summary>
+              <div class="s-acc-body">
+                <div style="font-size:12px;color:var(--muted);">Nếu YouTube thay đổi thuật toán gây lỗi tìm kiếm hoặc phát nhạc, bấm nút dưới để cập nhật yt-dlp mới nhất:</div>
+                <div><button class="abtn" style="flex:0 0 auto;padding:9px 16px;" onclick="updateYtdlp()">🔄 Cập nhật yt-dlp ngay</button></div>
+              </div>
+            </details>
+          </div>`;
+        updateSleepBadge();
+      }
+    }
+
+    async function playItem(encItem, mode) {
+      try {
+      const item = JSON.parse(decodeURIComponent(encItem));
+      const target = document.getElementById('targetSel').value;
+      if (mode === 'now') recordHistory(item, 'audio');
+      if (mode === 'now' && isNativeCastConnected()) {
+        toast('⏳ Đang gửi lên TV...');
+        apiJson('./api/play', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ item, target, mode })
+        }).catch(() => {});
+        castItemToNativeTv(item, 'audio');
+        return;
+      }
+      if (mode === 'now' && target === 'browser') {
+        appState.current = item;
+        playOnBrowserAudio(item);
+        toast('🎵 Đang phát: ' + item.title);
+        apiJson('./api/play', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ item, target, mode })
+        }).then(() => loadState()).catch(() => {});
+        return;
+      }
+      toast(mode === 'queue' ? '➕ Đã thêm vào hàng chờ' : '⏳ Đang phát...');
+      const data = await apiJson('./api/play', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ item, target, mode })
+      });
+      if (!data.success) { toast('⚠️ ' + (data.message || 'Lỗi phát nhạc')); return; }
+      toast(mode === 'queue' ? '✅ Đã thêm vào hàng chờ!' : '🎵 Đang phát: ' + item.title);
+      loadState();
+      } catch (e) { if (!String(e.message || '').startsWith('AUTH_')) toast('❌ Lỗi kết nối máy chủ!'); }
+    }
+
+    let isVideoMode = false;
+    let currentVideoItem = null;
+
+    function enterVideoMode() {
+      isVideoMode = true;
+      const aw = document.getElementById('heroAudioWrap');
+      const vw = document.getElementById('heroVideoWrap');
+      const hero = document.querySelector('.hero');
+      if (hero) hero.classList.add('is-video-mode');
+      if (aw) aw.style.display = 'none';
+      if (vw) vw.style.display = 'block';
+    }
+
+    function exitVideoMode(stopVideo = true) {
+      isVideoMode = false;
+      const vp = document.getElementById('videoPlayer');
+      if (stopVideo && vp) {
+        try { vp.onerror = null; vp.pause(); vp.removeAttribute('src'); vp.load(); } catch (_) {}
+      }
+      const aw = document.getElementById('heroAudioWrap');
+      const vw = document.getElementById('heroVideoWrap');
+      const hero = document.querySelector('.hero');
+      if (hero) hero.classList.remove('is-video-mode');
+      if (vw) vw.style.display = 'none';
+      if (aw) aw.style.display = 'flex';
+      syncParentMiniPlayer();
+    }
+
+    function switchVideoToAudio() {
+      const item = currentVideoItem || (typeof appState !== 'undefined' ? appState.current : null);
+      exitVideoMode(true);
+      if (item && item.id) {
+        playItem(encodeURIComponent(JSON.stringify(item)), 'now');
+      }
+    }
+
+    async function toggleVideoFullscreen() {
+      const vp = document.getElementById('videoPlayer');
+      if (!vp) return;
+      try {
+        if (typeof vp.webkitEnterFullscreen === 'function') {
+          vp.webkitEnterFullscreen();
+          return;
+        }
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+          try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (_) {}
+        } else if (vp.requestFullscreen) {
+          await vp.requestFullscreen();
+          try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (_) {}
+        }
+      } catch (_) {}
+    }
+
+    async function playVideo(encItem) {
+      const item = JSON.parse(decodeURIComponent(encItem));
+      const target = document.getElementById('targetSel').value;
+      recordHistory(item, 'video');
+      if (isNativeCastConnected()) {
+        castItemToNativeTv(item, 'video');
+        return;
+      }
+      if (target.startsWith('ha:')) {
+        toast('📺 Đang bắn video lên Tivi...');
+        try {
+          const data = await apiJson('./api/play', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ item, target, mode: 'video' })
+          });
+          toast(data.success ? '✅ Đã gửi video lên Tivi!' : ('⚠️ ' + (data.message || 'Lỗi chiếu Tivi')));
+          loadState();
+        } catch (e) { if (!String(e.message || '').startsWith('AUTH_')) toast('❌ Lỗi chiếu video lên Tivi!'); }
+        return;
+      }
+      // Chuyển sang phát Video ngay tại khung Player trên cùng (thay cho bảng nghe nhạc)
+      try { browserAudio.pause(); browserAudio.style.display = 'none'; } catch (_) {}
+      currentVideoItem = item;
+      if (typeof appState === 'object' && appState) appState.current = item;
+      const vtEl = document.getElementById('videoTitle'); if (vtEl) vtEl.textContent = item.title || 'Đang phát Video';
+      const vp = document.getElementById('videoPlayer');
+      vp.onerror = () => toast('⚠️ Không tải được video này, bác thử bài khác nhé!');
+      vp.pause();
+      if (item.type === 'nas') {
+        vp.src = `./stream/nas-video?src=${encodeURIComponent(item.src || activeNasSrc)}&path=${encodeURIComponent(item.id)}`;
+      } else {
+        const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        vp.src = isIOS ? `./stream/hls/${encodeURIComponent(item.id)}/index.m3u8` : `./stream/video/${encodeURIComponent(item.id)}.mp4`;
+      }
+      enterVideoMode();
+      vp.volume = Math.max(0, Math.min(1, Number(document.getElementById('volRange')?.value || 85) / 100));
+      vp.load();
+      vp.play().catch(() => {});
+      updateMediaSession(item);
+      try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (_) {}
+      syncParentMiniPlayer();
+    }
+
+    function closeVideo() {
+      exitVideoMode(true);
+    }
+
+    async function togglePiP() {
+      const vp = document.getElementById('videoPlayer');
+      try {
+        if (document.pictureInPictureElement) await document.exitPictureInPicture();
+        else if (vp.requestPictureInPicture) await vp.requestPictureInPicture();
+        else if (vp.webkitSetPresentationMode) vp.webkitSetPresentationMode('picture-in-picture');
+      } catch (e) { toast('Trình duyệt không hỗ trợ PiP'); }
+    }
+
+    function pickAdjacentFeedItem(direction) {
+      if (!Array.isArray(feedItems) || !feedItems.length) return null;
+      const cur = (typeof isVideoMode !== 'undefined' && isVideoMode && currentVideoItem)
+        ? currentVideoItem
+        : ((typeof appState !== 'undefined' && appState) ? appState.current : null);
+      const curId = cur && cur.id ? String(cur.id) : '';
+      const idx = curId ? feedItems.findIndex(it => String(it.id) === curId) : -1;
+      if (direction === 'prev') {
+        if (idx > 0) return feedItems[idx - 1];
+        return idx === 0 ? feedItems[feedItems.length - 1] : feedItems[0];
+      }
+      // direction === 'next'
+      if (idx >= 0 && idx + 1 < feedItems.length) return feedItems[idx + 1];
+      if (idx >= 0) return feedItems[0];
+      return feedItems[0];
+    }
+
+    async function playFeedAutoItem(item) {
+      if (!item) return;
+      const enc = encodeURIComponent(JSON.stringify(item));
+      if (typeof isVideoMode !== 'undefined' && isVideoMode) {
+        await playVideo(enc);
+      } else {
+        await playItem(enc, 'now');
+      }
+    }
+
+    async function ctrl(action, extra = {}) {
+      try {
+      const target = document.getElementById('targetSel').value;
+      if (target === 'browser') {
+        if (action === 'pause') {
+          const vp = document.getElementById('videoPlayer');
+          if (typeof isVideoMode !== 'undefined' && isVideoMode && vp) vp.pause();
+          else browserAudio.pause();
+          loadState();
+          return;
+        }
+        if (action === 'resume') {
+          const vp = document.getElementById('videoPlayer');
+          if (typeof isVideoMode !== 'undefined' && isVideoMode && vp && vp.src) vp.play().catch(() => {});
+          else browserAudio.play().catch(() => {});
+          loadState();
+          return;
+        }
+        if (action === 'stop') {
+          const vp = document.getElementById('videoPlayer');
+          if (typeof isVideoMode !== 'undefined' && isVideoMode && vp) { vp.pause(); vp.currentTime = 0; }
+          browserAudio.pause();
+          browserAudio.currentTime = 0;
+          loadState();
+          return;
+        }
+      }
+
+      // Smart Next / Prev: Check Queue first; if Queue has no next track, auto-next in YouTube feed!
+      if (action === 'next' || action === 'prev') {
+        const q = (typeof appState !== 'undefined' && appState && Array.isArray(appState.queue)) ? appState.queue : [];
+        const hasQueueItems = q.length > 0;
+        if (!hasQueueItems) {
+          // If pressing Prev after >4s of playback, restart current track first
+          if (action === 'prev' && target === 'browser') {
+            const vp = document.getElementById('videoPlayer');
+            const activeEl = (typeof isVideoMode !== 'undefined' && isVideoMode && vp && vp.src) ? vp : browserAudio;
+            if (activeEl && activeEl.currentTime > 4) {
+              activeEl.currentTime = 0;
+              return;
+            }
+          }
+          const adj = pickAdjacentFeedItem(action);
+          if (adj) {
+            await playFeedAutoItem(adj);
+            return;
+          }
+        }
+      }
+
+      const data = await apiJson('./api/control', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, target, ...extra })
+      });
+      if (data.success && target === 'browser' && data.current && ['next', 'prev', 'play_index'].includes(action)) {
+        if (typeof isVideoMode !== 'undefined' && isVideoMode) {
+          await playVideo(encodeURIComponent(JSON.stringify(data.current)));
+        } else {
+          playOnBrowserAudio(data.current);
+        }
+        loadState();
+        return;
+      }
+      // Fallback: if server queue returned error/empty on next/prev, auto-next in YouTube feed
+      if (!data.success && (action === 'next' || action === 'prev')) {
+        const adj = pickAdjacentFeedItem(action);
+        if (adj) {
+          await playFeedAutoItem(adj);
+          return;
+        }
+      }
+      if (!data.success && data.message) toast('⚠️ ' + data.message);
+      loadState();
+      } catch (e) { if (!String(e.message || '').startsWith('AUTH_')) toast('❌ Lỗi kết nối máy chủ!'); }
+    }
+
+    async function changeTarget() {
+      if (typeof loadEqProfileForTarget === 'function') loadEqProfileForTarget(true);
+      const target = document.getElementById('targetSel').value;
+      if (target !== 'browser') { browserAudio.pause(); browserAudio.style.display = 'none'; if (isVideoMode) exitVideoMode(true); }
+      await ctrl('select_target');
+      toast('🔊 Đã chuyển thiết bị phát');
+    }
+
+    let volLockUntil = 0;
+    let seekLockUntil = 0;
+    let seekLockPos = 0;
+    async function setVol(v) {
+      if (crossfadeInTimer) { clearInterval(crossfadeInTimer); crossfadeInTimer = null; }
+      volLockUntil = Date.now() + 6000;
+      document.getElementById('volLabel').textContent = v + '%';
+      if (isNativeCastConnected()) {
+        window.TBVNative.castControl('volume', Math.max(0, Math.min(1, Number(v) / 100)));
+        return;
+      }
+      if (document.getElementById('targetSel').value === 'browser') {
+        browserAudio.volume = Math.max(0, Math.min(1, Number(v) / 100));
+        return;
+      }
+      await ctrl('volume', { volume: Number(v) });
+    }
+
+    async function toggleFav(encItem) {
+      try {
+      const item = JSON.parse(decodeURIComponent(encItem));
+      const data = await apiJson('./api/control', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'toggle_fav', item })
+      });
+      if (data.success && Array.isArray(data.favorites)) {
+        appState.favorites = data.favorites;
+        const liked = appState.favorites.some(f => f.id === item.id);
+        toast(liked ? '❤️ Đã lưu vào Yêu thích' : '🤍 Đã bỏ khỏi Yêu thích');
+      }
+      renderTab();
+      } catch (e) { if (!String(e.message || '').startsWith('AUTH_')) toast('❌ Lỗi kết nối máy chủ!'); }
+    }
+
+    async function setSleep(minutes) {
+      activeSleepMins = minutes;
+      await ctrl('sleep', { minutes });
+      appState.sleep_until = minutes > 0 ? (Date.now() / 1000 + minutes * 60) : 0;
+      toast(minutes > 0 ? `⏰ Đã hẹn giờ tắt sau ${minutes} phút` : '⏰ Đã hủy hẹn giờ');
+      if (activeTab === 'settings') renderTab();
+    }
+
+    async function updateYtdlp() {
+      try {
+      toast('⏳ Đang cập nhật yt-dlp, chờ khoảng 15-30 giây...');
+      const data = await apiJson('./api/update-ytdlp', { method: 'POST' });
+      toast(data.success ? '✅ ' + data.message : '⚠️ ' + (data.message || 'Lỗi cập nhật'));
+      } catch (e) { if (!String(e.message || '').startsWith('AUTH_')) toast('❌ Lỗi kết nối máy chủ!'); }
+    }
+
+    (async () => {
+      await loadTargets();
+      await loadNasSources();
+      await loadEqState();
+      await loadState();
+      loadCategory('trending', 12);
+      setInterval(() => { if (!document.hidden) loadState(); }, 3000);
+      setInterval(() => {
+        if (document.hidden) return;
+        if (document.getElementById('targetSel').value !== 'browser' && appState.mpd_state === 'play' && appState.current && appState.current.type !== 'radio') {
+          appState.elapsed = Number(appState.elapsed || 0) + 1;
+          renderProgress();
+        }
+        updateSleepBadge();
+      }, 1000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) loadState(); });
+    })();
+  
+    // === v2.3.4: Auto-EQ per Output Profile + Crossfade + Synced Lyrics / Karaoke ===
+
+
+    function getEqProfileKey() {
+      const sel = document.getElementById('targetSel');
+      const v = sel ? (sel.value || 'browser') : 'browser';
+      return v;
+    }
+    function getEqProfileLabel() {
+      const sel = document.getElementById('targetSel');
+      if (!sel || !sel.options || sel.selectedIndex < 0) return 'Thiết bị này';
+      return sel.options[sel.selectedIndex].text || sel.value || 'Thiết bị này';
+    }
+    function saveCurrentEqProfile() {
+      const k = getEqProfileKey();
+      eqProfiles[k] = {
+        enabled: !!eqState.enabled,
+        preamp: Number(eqState.preamp || 0),
+        preset: eqState.preset || 'flat',
+        bands: [...(eqState.bands || [0,0,0,0,0,0,0,0,0,0])]
+      };
+      try { localStorage.setItem('tbv_eq_profiles_v1', JSON.stringify(eqProfiles)); } catch (e) {}
+    }
+    function loadEqProfileForTarget(applyToServer = false) {
+      const k = getEqProfileKey();
+      const saved = eqProfiles[k];
+      if (saved && Array.isArray(saved.bands) && saved.bands.length === 10) {
+        eqState = {
+          enabled: !!saved.enabled,
+          preamp: Number(saved.preamp || 0),
+          preset: saved.preset || 'custom',
+          bands: [...saved.bands]
+        };
+        if (eqState.enabled && k === 'browser' && !browserAudio.paused && browserAudio.src) ensureBrowserEqGraph();
+        applyBrowserEq();
+        updateEqBadgeUi();
+        if (applyToServer && k !== 'browser') {
+          fetch('./api/eq', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(eqState)
+          }).catch(() => {});
+        }
+      }
+      const lbl = document.getElementById('eqProfileName');
+      if (lbl) lbl.textContent = getEqProfileLabel();
+    }
+    function setCrossfadeSec(val) {
+      crossfadeSec = Math.max(0, Math.min(8, Number(val || 0)));
+      try { localStorage.setItem('tbv_crossfade_sec', String(crossfadeSec)); } catch (e) {}
+      const sel = document.getElementById('crossfadeSel');
+      if (sel) sel.value = String(crossfadeSec);
+      if (isAdmin) {
+        fetch('./api/crossfade', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seconds: crossfadeSec }) }).catch(() => {});
+        toast(crossfadeSec > 0 ? `🔀 Bật chuyển bài êm ${crossfadeSec} giây (cả Web & Loa 3.5mm)` : '🔀 Đã tắt Crossfade');
+      } else {
+        toast(crossfadeSec > 0 ? `🔀 Bật chuyển bài êm ${crossfadeSec} giây (trên thiết bị này)` : '🔀 Đã tắt Crossfade');
+      }
+    }
+    (async () => {
+      try {
+        const r = await fetch('./api/crossfade');
+        const d = await r.json();
+        if (d && d.success && typeof d.seconds === 'number') {
+          crossfadeSec = Math.max(0, Math.min(8, Number(d.seconds)));
+          try { localStorage.setItem('tbv_crossfade_sec', String(crossfadeSec)); } catch (e) {}
+          const sel = document.getElementById('crossfadeSel');
+          if (sel) sel.value = String(crossfadeSec);
+        }
+      } catch (e) {}
+    })();
+
+    // Crossfade smooth volume fade-in on new browser track
+    browserAudio.addEventListener('play', () => {
+      crossfadeTriggeredForSrc = '';
+      if (crossfadeSec > 0 && document.getElementById('targetSel').value === 'browser') {
+        const targetVol = Math.max(0, Math.min(1, Number(document.getElementById('volRange').value || 85) / 100));
+        if (browserAudio.currentTime < 1.5 && targetVol > 0.05) {
+          browserAudio.volume = 0.05;
+          const steps = 12;
+          const durMs = Math.min(2000, crossfadeSec * 400);
+          let step = 0;
+          if (crossfadeInTimer) { clearInterval(crossfadeInTimer); crossfadeInTimer = null; }
+          crossfadeInTimer = setInterval(() => {
+            step++;
+            if (browserAudio.paused || step >= steps) {
+              browserAudio.volume = targetVol;
+              clearInterval(crossfadeInTimer); crossfadeInTimer = null;
+            } else {
+              browserAudio.volume = Math.min(targetVol, 0.05 + (targetVol - 0.05) * (step / steps));
+            }
+          }, Math.max(40, Math.floor(durMs / steps)));
+        }
+      }
+    });
+
+    // Crossfade smooth fade-out before track ends
+    browserAudio.addEventListener('timeupdate', () => {
+      if (crossfadeSec <= 0) return;
+      if (document.getElementById('targetSel').value !== 'browser') return;
+      if (!appState.queue || !appState.queue.length) return;
+      const d = browserAudio.duration;
+      const t = browserAudio.currentTime;
+      if (!isFinite(d) || d <= crossfadeSec + 3) return;
+      const rem = d - t;
+      const baseVol = Math.max(0, Math.min(1, Number(document.getElementById('volRange').value || 85) / 100));
+      if (rem <= crossfadeSec && rem > 0.25) {
+        browserAudio.volume = Math.max(0.02, baseVol * (rem / crossfadeSec));
+        if (rem <= 0.65 && crossfadeTriggeredForSrc !== browserAudio.src) {
+          crossfadeTriggeredForSrc = browserAudio.src;
+          ctrl('next');
+        }
+      } else if (rem > crossfadeSec && !crossfadeInTimer && Math.abs(browserAudio.volume - baseVol) > 0.03) {
+        browserAudio.volume = baseVol;
+      }
+    });
+
+    // === Synced Lyrics & Fullscreen Karaoke ===
+    let lyricsData = { key: '', synced: [], plain: '', source: '' };
+    let lyricsActiveIdx = -1;
+    let lyricsModalOpen = false;
+
+    function getCurrentPlaybackSec() {
+      const target = document.getElementById('targetSel').value;
+      if (target === 'browser') return Number(browserAudio.currentTime || 0);
+      return Number(appState.elapsed || 0);
+    }
+
+    function openLyricsModal() {
+      lyricsModalOpen = true;
+      document.getElementById('lyricsModal').classList.add('open');
+      loadLyricsForCurrent(false);
+    }
+    function closeLyricsModal() {
+      lyricsModalOpen = false;
+      if (document.fullscreenElement) {
+        try { document.exitFullscreen(); } catch (e) {}
+      }
+      document.getElementById('lyricsModal').classList.remove('open');
+    }
+    function toggleLyricsFullscreen() {
+      const box = document.getElementById('lyricsModal');
+      if (!document.fullscreenElement) {
+        if (box.requestFullscreen) box.requestFullscreen().catch(() => {});
+      } else {
+        if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      }
+    }
+
+    function renderLyricsBody() {
+      const body = document.getElementById('lyricsBody');
+      if (!body) return;
+      if (lyricsData.synced && lyricsData.synced.length) {
+        body.innerHTML = lyricsData.synced.map((ln, i) =>
+          `<div class="lyric-line" id="lyr_${i}" onclick="seekToSeconds(${ln.t})">${esc(ln.text)}</div>`
+        ).join('');
+        lyricsActiveIdx = -1;
+        syncLyricsHighlight(true);
+      } else if (lyricsData.plain) {
+        body.innerHTML = `<div class="lyric-plain">${esc(lyricsData.plain)}</div>`;
+      } else {
+        body.innerHTML = '<div style="color:#94a3b8;margin-top:40px;">Chưa tìm thấy lời bài hát. Hãy gõ tên bài ngắn gọn vào ô bên trên rồi bấm <b>🔍 Tìm lại</b>.</div>';
+      }
+    }
+
+    function syncLyricsHighlight(forceScroll = false) {
+      if (!lyricsModalOpen || !lyricsData.synced || !lyricsData.synced.length) return;
+      const now = getCurrentPlaybackSec();
+      let idx = -1;
+      for (let i = 0; i < lyricsData.synced.length; i++) {
+        if (lyricsData.synced[i].t <= now + 0.25) idx = i;
+        else break;
+      }
+      if (idx !== lyricsActiveIdx || forceScroll) {
+        if (lyricsActiveIdx >= 0) {
+          const prev = document.getElementById('lyr_' + lyricsActiveIdx);
+          if (prev) prev.classList.remove('active');
+        }
+        lyricsActiveIdx = idx;
+        if (idx >= 0) {
+          const curEl = document.getElementById('lyr_' + idx);
+          if (curEl) {
+            curEl.classList.add('active');
+            curEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }
+      }
+    }
+
+    browserAudio.addEventListener('pause', () => { if (crossfadeInTimer) { clearInterval(crossfadeInTimer); crossfadeInTimer = null; } });
+    window.addEventListener('pagehide', () => {
+      if (crossfadeInTimer) { clearInterval(crossfadeInTimer); crossfadeInTimer = null; }
+    });
+    async function loadLyricsForCurrent(force = false, manualQ = '') {
+      const seq = ++lyricsSeq;
+      const cur = (typeof isVideoMode !== 'undefined' && isVideoMode && typeof currentVideoItem !== 'undefined' && currentVideoItem) ? currentVideoItem : appState.current;
+      const titleEl = document.getElementById('lyricsTrackTitle');
+      const metaEl = document.getElementById('lyricsSourceMeta');
+      const body = document.getElementById('lyricsBody');
+      if (!cur || !cur.title) {
+        if (titleEl) titleEl.textContent = '🎤 Lời bài hát';
+        if (metaEl) metaEl.textContent = 'Chưa có bài hát nào đang phát';
+        if (body) body.innerHTML = '<div style="color:#94a3b8;margin-top:40px;">Hãy chọn phát một bài hát trước nhé!</div>';
+        return;
+      }
+      const key = `${manualQ}|${cur.id || ''}|${cur.title}`;
+      if (!force && lyricsData.key === key) {
+        syncLyricsHighlight(true);
+        return;
+      }
+      if (titleEl) titleEl.textContent = '🎤 ' + cur.title;
+      if (metaEl) metaEl.textContent = '⏳ Đang tìm lời đồng bộ (Local .lrc / LRCLIB)...';
+      if (body) body.innerHTML = '<div style="color:#94a3b8;margin-top:40px;">⏳ Đang tìm lời bài hát...</div>';
+      const qs = new URLSearchParams({
+        title: cur.title || '',
+        artist: cur.artist || cur.channel || '',
+        duration: String(Math.round(Number(cur.duration || 0))),
+        src: cur.type === 'nas' ? (cur.src || activeNasSrc || '') : '',
+        path: cur.type === 'nas' ? (cur.id || '') : '',
+        q: manualQ || ''
+      });
+      try {
+        const d = await apiJson('./api/lyrics?' + qs.toString());
+        if (seq !== lyricsSeq) return;
+        lyricsData = {
+          key,
+          synced: d.success ? (d.synced || []) : [],
+          plain: d.success ? (d.plain || '') : '',
+          source: d.success ? (d.source || 'LRCLIB') : ''
+        };
+        if (d.success) {
+          const syncTag = lyricsData.synced.length ? `Đồng bộ ${lyricsData.synced.length} dòng (chạm dòng để tua)` : 'Lời văn bản (không có mốc thời gian)';
+          if (metaEl) metaEl.textContent = `Nguồn: ${lyricsData.source} • ${syncTag}`;
+        } else {
+          if (metaEl) metaEl.textContent = d.message || 'Không tìm thấy lời bài hát';
+        }
+        renderLyricsBody();
+      } catch (e) {
+        if (metaEl) metaEl.textContent = 'Lỗi kết nối khi tìm lời bài hát';
+      }
+    }
+
+    function searchLyricsManual() {
+      const q = (document.getElementById('lyricsSearchInput')?.value || '').trim();
+      if (!q) return toast('⚠️ Nhập tên bài hát cần tìm!');
+      loadLyricsForCurrent(true, q);
+    }
+
+  
+    // === TBV SMART NATIVE ANDROID (CAST + BLUETOOTH + LOCKSCREEN) + IPHONE AIRPLAY + VOICE SEARCH (v2.4.0) ===
+    var nativeCastState = { connected: false, deviceName: '' };
+    var nativeCastDevices = [];
+    var nativeBtDiscovered = [];
+    var voiceRec = null;
+    var lastPlayedItemForCast = null;
+
+    function isNativeAndroid() {
+      try {
+        if (!window.TBVNative && window.parent && window.parent !== window && window.parent.TBVNative) {
+          window.TBVNative = window.parent.TBVNative;
+        }
+      } catch (_) {}
+      return typeof window.TBVNative !== 'undefined' && window.TBVNative !== null;
+    }
+
+    function isNativeCastConnected() {
+      return isNativeAndroid() && !!nativeCastState.connected;
+    }
+
+    function updateNativeCastUi() {
+      const btn = document.getElementById('nativeCastBtn');
+      const statusBox = document.getElementById('nativeCastStatusBox');
+      const nowBtn = document.getElementById('nativeCastNowBtn');
+      const discBtn = document.getElementById('nativeCastDiscBtn');
+      if (btn) {
+        if (nativeCastState.connected) {
+          btn.style.background = 'linear-gradient(135deg,#0284c7,#10b981)';
+          btn.style.color = '#fff';
+          btn.title = 'Đang kết nối TV: ' + nativeCastState.deviceName;
+        } else {
+          btn.style.background = '';
+          btn.style.color = '';
+          btn.title = 'Chiếu TV Wi-Fi (Chromecast / Android TV)';
+        }
+      }
+      if (statusBox) {
+        statusBox.innerHTML = nativeCastState.connected
+          ? '✅ Đang kết nối TV: <b>' + esc(nativeCastState.deviceName || 'Android TV') + '</b><br><span style="font-size:11px;opacity:.85;">Mọi bài bấm Nghe / Xem sẽ tự chiếu thẳng lên TV này!</span>'
+          : 'Chưa kết nối TV nào trong mạng Wi-Fi này. Bấm <b>Chọn TV trong Wi-Fi</b> để tìm Android TV / Chromecast nhà bạn.';
+      }
+      if (nowBtn) nowBtn.style.display = nativeCastState.connected ? 'inline-flex' : 'none';
+      if (discBtn) discBtn.style.display = nativeCastState.connected ? 'inline-flex' : 'none';
+    }
+
+    function renderNativeCastDevices() {
+      const box = document.getElementById('nativeCastDevicesList');
+      if (!box) return;
+      if (!nativeCastDevices.length) {
+        box.innerHTML = '<div style="font-size:12px;color:#94a3b8;padding:8px 0;">Chưa thấy TV nào — hãy đảm bảo điện thoại và TV đang bắt cùng Wi-Fi, hoặc bấm <b>Chọn TV trong Wi-Fi</b> ở trên.</div>';
+        return;
+      }
+      box.innerHTML = nativeCastDevices.map(d => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 10px;border-radius:10px;background:var(--surface2);gap:8px;">
+          <div style="min-width:0;">
+            <div style="font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📺 ${esc(d.name)}</div>
+            <div style="font-size:11px;color:#94a3b8;">${esc(d.description || 'Chromecast / Android TV')}</div>
+          </div>
+          <button class="abtn primary" style="flex:0 0 auto;padding:6px 10px;" onclick="connectNativeCastDevice('${encArg(d.id)}')">${d.isSelected ? 'Đã nối' : 'Kết nối'}</button>
+        </div>
+      `).join('');
+    }
+
+    function openNativeCastModal() {
+      if (!isNativeAndroid()) {
+        toast('📺 Tính năng quét TV Wi-Fi có trong app TBV_Smart.apk v2.0 trên Android');
+        return;
+      }
+      window.TBVNative.requestPermissions('cast');
+      window.TBVNative.castStartDiscovery();
+      try {
+        nativeCastState = JSON.parse(window.TBVNative.castGetStatus() || '{}');
+        nativeCastDevices = JSON.parse(window.TBVNative.castGetDevices() || '[]');
+      } catch (e) {}
+      updateNativeCastUi();
+      renderNativeCastDevices();
+      const _cm = document.getElementById('nativeCastModal'); if (_cm) _cm.style.display = 'flex';
+    }
+
+    function closeNativeCastModal() {
+      const _cm = document.getElementById('nativeCastModal'); if (_cm) _cm.style.display = 'none';
+    }
+
+    function openNativeCastSystemPicker() {
+      if (!isNativeAndroid()) return;
+      closeNativeCastModal();
+      window.TBVNative.castOpenPicker();
+    }
+
+    function connectNativeCastDevice(encId) {
+      if (!isNativeAndroid()) return;
+      window.TBVNative.castConnect(decodeURIComponent(encId));
+      toast('⏳ Đang kết nối TV...');
+    }
+
+    function disconnectNativeCast() {
+      if (!isNativeAndroid()) return;
+      window.TBVNative.castDisconnect();
+      nativeCastState = { connected: false, deviceName: '' };
+      updateNativeCastUi();
+      toast('🔌 Đã ngắt kết nối TV');
+    }
+
+    async function castItemToNativeTv(item, mode) {
+      if (!isNativeCastConnected() || !item) return;
+      lastPlayedItemForCast = item;
+      toast('📺 Đang gửi lên ' + (nativeCastState.deviceName || 'TV') + '...');
+      try {
+        const res = await fetch('./api/cast-token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            type: item.type || 'youtube',
+            mode: mode || 'video',
+            id: item.id,
+            src: item.src || activeNasSrc || ''
+          })
+        });
+        const data = await res.json();
+        if (!data.success || !data.path) {
+          toast('⚠️ Không tạo được link chiếu TV');
+          return;
+        }
+        const absUrl = new URL(data.path, window.location.href).href;
+        const payload = {
+          url: absUrl,
+          title: item.title || 'TBV Media',
+          subtitle: item.channel || item.artist || 'TBV Smart',
+          imageUrl: item.thumb || '',
+          contentType: data.contentType || (mode === 'video' ? 'video/mp4' : 'audio/mpeg'),
+          positionMs: 0
+        };
+        window.TBVNative.castLoad(JSON.stringify(payload));
+        heroIsPlaying = true;
+        const pbtn = document.getElementById('playToggleBtn');
+        if (pbtn) pbtn.textContent = '⏸';
+        const nt = document.getElementById('nowTitle');
+        if (nt) nt.textContent = item.title || 'TBV Media';
+        const hs = document.getElementById('heroStatus');
+        if (hs) hs.textContent = '📺 ĐANG CHIẾU: ' + (nativeCastState.deviceName || 'TV');
+        toast('✅ Đã chiếu lên ' + (nativeCastState.deviceName || 'TV'));
+      } catch (e) {
+        toast('⚠️ Lỗi gửi luồng lên TV');
+      }
+    }
+
+    function castCurrentToNativeTv() {
+      const cur = lastPlayedItemForCast || appState.current;
+      if (!cur) { toast('⚠️ Chưa có bài nào đang phát'); return; }
+      closeNativeCastModal();
+      castItemToNativeTv(cur, cur.type === 'youtube' ? 'video' : 'audio');
+    }
+
+    // === BLUETOOTH MODAL (ANDROID NATIVE) ===
+    function openNativeBtModal() {
+      if (!isNativeAndroid()) return;
+      window.TBVNative.requestPermissions('bluetooth');
+      nativeBtDiscovered = [];
+      refreshNativeBtModal();
+      document.getElementById('nativeBtModal').style.display = 'flex';
+    }
+
+    function closeNativeBtModal() {
+      if (isNativeAndroid()) window.TBVNative.btStopScan();
+      document.getElementById('nativeBtModal').style.display = 'none';
+    }
+
+    function refreshNativeBtModal() {
+      if (!isNativeAndroid()) return;
+      const routeBox = document.getElementById('nativeBtRouteBox');
+      const listBox = document.getElementById('nativeBtList');
+      try {
+        const route = JSON.parse(window.TBVNative.btGetAudioRoute() || '{}');
+        const icon = route.type === 'bluetooth' ? '🎧' : (route.type === 'wired' ? '🔌' : '🔊');
+        if (routeBox) routeBox.innerHTML = icon + ' Đang phát qua: <b>' + esc(route.name || 'Loa điện thoại') + '</b>';
+      } catch (e) {}
+
+      let paired = [];
+      try { paired = JSON.parse(window.TBVNative.btGetPaired() || '[]'); } catch (e) {}
+      const combined = [];
+      const seen = new Set();
+      paired.forEach(d => { seen.add(d.address); combined.push({ ...d, paired: true }); });
+      nativeBtDiscovered.forEach(d => { if (!seen.has(d.address)) { seen.add(d.address); combined.push(d); } });
+
+      if (!listBox) return;
+      if (!combined.length) {
+        listBox.innerHTML = '<div style="font-size:12px;color:#94a3b8;padding:8px 0;">Chưa thấy loa Bluetooth nào. Bấm <b>Quét loa xung quanh</b> hoặc <b>Cài đặt BT</b>.</div>';
+        return;
+      }
+      listBox.innerHTML = combined.map(d => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 10px;border-radius:10px;background:var(--surface2);gap:8px;">
+          <div style="min-width:0;">
+            <div style="font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${d.isAudio ? '🔊' : '📶'} ${esc(d.name || d.address)}</div>
+            <div style="font-size:11px;color:#94a3b8;">${d.connected ? '🟢 Đang kết nối âm thanh' : (d.paired ? 'Đã ghép đôi' : 'Thiết bị mới tìm thấy')}</div>
+          </div>
+          <button class="abtn primary" style="flex:0 0 auto;padding:6px 10px;" onclick="pairOrConnectBt('${encArg(d.address)}')">${d.paired ? 'Kết nối' : 'Ghép đôi'}</button>
+        </div>
+      `).join('');
+    }
+
+    function startNativeBtScan() {
+      if (!isNativeAndroid()) return;
+      nativeBtDiscovered = [];
+      const btn = document.getElementById('nativeBtScanBtn');
+      if (btn) btn.textContent = '⏳ Đang quét loa...';
+      const ok = window.TBVNative.btStartScan();
+      if (!ok) {
+        if (btn) btn.textContent = '🔍 Quét loa xung quanh';
+        toast('⚠️ Hãy cấp quyền Bluetooth và bật Bluetooth trên điện thoại');
+      }
+    }
+
+    function pairOrConnectBt(encAddr) {
+      if (!isNativeAndroid()) return;
+      window.TBVNative.btPair(decodeURIComponent(encAddr));
+      toast('🎧 Đang mở kết nối Bluetooth...');
+    }
+
+    // === IPHONE SAFARI AIRPLAY 1-TAP ===
+    function triggerAirPlay(preferVideo) {
+      const vp = document.getElementById('videoPlayer');
+      const el = (preferVideo && vp && vp.src) ? vp : browserAudio;
+      if (el && typeof el.webkitShowPlaybackTargetPicker === 'function') {
+        el.webkitShowPlaybackTargetPicker();
+      } else {
+        toast('📡 AirPlay chỉ hỗ trợ trên trình duyệt Safari của iPhone / iPad');
+      }
+    }
+
+    // === VOICE SEARCH (MICRO — LIVE TRANSCRIPT + AUTO-STOP + TOGGLE) ===
+    var voiceActive = false;
+    var voiceStopTimer = null;
+    var voiceLatestText = '';
+
+    function resetVoiceUi() {
+      voiceActive = false;
+      if (voiceStopTimer) { clearTimeout(voiceStopTimer); voiceStopTimer = null; }
+      const btn = document.getElementById('voiceSearchBtn');
+      if (btn) { btn.style.background = ''; btn.style.color = ''; }
+    }
+
+    function startVoiceSearch() {
+      if (voiceActive && voiceRec) {
+        try { voiceRec.stop(); } catch (e) {}
+        resetVoiceUi();
+        if (voiceLatestText.trim()) doSearch(16);
+        return;
+      }
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        toast('⚠️ Trình duyệt chưa hỗ trợ giọng nói — hãy bấm ô tìm kiếm để dùng Mic bàn phím iPhone');
+        return;
+      }
+      if (isNativeAndroid()) {
+        window.TBVNative.requestPermissions('mic');
+      }
+      const btn = document.getElementById('voiceSearchBtn');
+      voiceLatestText = '';
+      try {
+        if (voiceRec) { try { voiceRec.abort(); } catch (e) {} voiceRec = null; }
+        voiceRec = new SR();
+        voiceRec.lang = 'vi-VN';
+        voiceRec.continuous = false;
+        voiceRec.interimResults = true;
+        voiceRec.maxAlternatives = 1;
+
+        voiceRec.onstart = () => {
+          voiceActive = true;
+          if (btn) { btn.style.background = '#ef4444'; btn.style.color = '#fff'; }
+          toast('🎙️ Đang nghe... Hãy nói tên bài hát');
+          if (voiceStopTimer) clearTimeout(voiceStopTimer);
+          voiceStopTimer = setTimeout(() => {
+            if (voiceActive && voiceRec) {
+              try { voiceRec.stop(); } catch (e) {}
+            }
+          }, 6500);
+        };
+
+        voiceRec.onresult = (ev) => {
+          let transcript = '';
+          let isFinal = false;
+          for (let i = 0; i < ev.results.length; i++) {
+            transcript += ev.results[i][0]?.transcript || '';
+            if (ev.results[i].isFinal) isFinal = true;
+          }
+          transcript = transcript.trim();
+          if (transcript) {
+            voiceLatestText = transcript;
+            const inp = document.getElementById('searchInput');
+            if (inp) inp.value = transcript;
+            if (isFinal) {
+              try { voiceRec.stop(); } catch (e) {}
+              toast('🔎 Đang tìm: ' + transcript);
+              doSearch(16);
+              voiceLatestText = '';
+            }
+          }
+        };
+
+        voiceRec.onerror = (ev) => {
+          const code = ev?.error || '';
+          if (code === 'not-allowed' || code === 'service-not-allowed') {
+            toast('⚠️ Hãy cấp quyền Micro & bật "Đọc chính tả" trong Cài đặt iPhone (hoặc dùng Mic bàn phím)');
+          } else if (code === 'no-speech') {
+            toast('⚠️ Không nghe thấy tiếng nói, thử nói gần Micro hơn');
+          } else if (code !== 'aborted') {
+            toast('⚠️ Lỗi Micro (' + (code || 'unknown') + ') — thử dùng Mic trên bàn phím iPhone');
+          }
+          resetVoiceUi();
+        };
+
+        voiceRec.onend = () => {
+          const pending = voiceLatestText.trim();
+          resetVoiceUi();
+          if (pending) {
+            voiceLatestText = '';
+            toast('🔎 Đang tìm: ' + pending);
+            doSearch(16);
+          }
+        };
+
+        voiceRec.start();
+      } catch (e) {
+        resetVoiceUi();
+        toast('⚠️ Không mở được Micro');
+      }
+    }
+
+    // === INIT HARDWARE BRIDGE & LOCK-SCREEN SYNC ===
+    (function initTBVHardwareBridge() {
+      if (isNativeAndroid()) {
+        const cb = document.getElementById('nativeCastBtn');
+        const bb = document.getElementById('nativeBtBtn');
+        const mcb = document.getElementById('modalCastBtn');
+        if (cb) cb.style.display = 'inline-flex';
+        if (bb) bb.style.display = 'inline-flex';
+        if (mcb) mcb.style.display = 'inline-flex';
+        try {
+          window.TBVNative.castStartDiscovery();
+          nativeCastState = JSON.parse(window.TBVNative.castGetStatus() || '{}');
+          updateNativeCastUi();
+        } catch (e) {}
+
+        window.addEventListener('tbv-cast-state', (ev) => {
+          nativeCastState = ev.detail || { connected: false, deviceName: '' };
+          updateNativeCastUi();
+          if (nativeCastState.connected) {
+            toast('📺 Đã kết nối TV: ' + nativeCastState.deviceName);
+          }
+        });
+        window.addEventListener('tbv-cast-devices', (ev) => {
+          nativeCastDevices = Array.isArray(ev.detail) ? ev.detail : [];
+          renderNativeCastDevices();
+        });
+        window.addEventListener('tbv-bt-device', (ev) => {
+          if (ev.detail && ev.detail.address) {
+            nativeBtDiscovered.push(ev.detail);
+            refreshNativeBtModal();
+          }
+        });
+        window.addEventListener('tbv-bt-scan-done', () => {
+          const btn = document.getElementById('nativeBtScanBtn');
+          if (btn) btn.textContent = '🔍 Quét loa xung quanh';
+          refreshNativeBtModal();
+        });
+        window.addEventListener('tbv-media-action', (ev) => {
+          const act = ev.detail?.action;
+          if (act === 'play') ctrl('resume');
+          else if (act === 'pause') ctrl('pause');
+          else if (act === 'next') ctrl('next');
+          else if (act === 'prev') ctrl('prev');
+        });
+
+        const bindNativeMediaEl = (el) => {
+          if (!el) return;
+          el.addEventListener('play', () => {
+            const cur = (typeof isVideoMode !== 'undefined' && isVideoMode && typeof currentVideoItem !== 'undefined' && currentVideoItem) ? currentVideoItem : appState.current;
+            try { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing'; } catch (_) {}
+            window.TBVNative.mediaUpdateNotification(cur?.title || 'TBV Media', cur?.channel || cur?.artist || 'Đang phát', true);
+          });
+          el.addEventListener('pause', () => {
+            const cur = (typeof isVideoMode !== 'undefined' && isVideoMode && typeof currentVideoItem !== 'undefined' && currentVideoItem) ? currentVideoItem : appState.current;
+            try { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused'; } catch (_) {}
+            window.TBVNative.mediaUpdateNotification(cur?.title || 'TBV Media', cur?.channel || cur?.artist || 'Đã tạm dừng', false);
+          });
+        };
+        if (typeof browserAudio !== 'undefined') bindNativeMediaEl(browserAudio);
+        bindNativeMediaEl(document.getElementById('videoPlayer'));
+      } else {
+        // Show AirPlay button on iPhone / iPad Safari
+        [typeof browserAudio !== 'undefined' ? browserAudio : null, document.getElementById('videoPlayer')].forEach((el) => {
+          if (!el) return;
+          el.addEventListener('play', () => { try { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing'; } catch (_) {} });
+          el.addEventListener('pause', () => { try { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused'; } catch (_) {} });
+        });
+        const hasAirPlay = typeof window.WebKitPlaybackTargetAvailabilityEvent !== 'undefined'
+          || (typeof browserAudio !== 'undefined' && browserAudio && typeof browserAudio.webkitShowPlaybackTargetPicker === 'function');
+        if (hasAirPlay) {
+          const ab = document.getElementById('airplayBtn');
+          const mab = document.getElementById('modalAirplayBtn');
+          if (ab) ab.style.display = 'inline-flex';
+          if (mab) mab.style.display = 'inline-flex';
+        }
+      }
+    })();
+
+  </script>
+
+  <div id="lyricsModal" class="lyrics-overlay">
+    <div class="lyrics-top">
+      <div style="min-width:0;flex:1;">
+        <div id="lyricsTrackTitle" style="font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🎤 Lời bài hát</div>
+        <div id="lyricsSourceMeta" style="font-size:11.5px;color:#94a3b8;">Đang đồng bộ...</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-shrink:0;">
+        <button class="abtn" style="padding:6px 11px;font-size:12px;" onclick="toggleLyricsFullscreen()">📺 Karaoke toàn màn hình</button>
+        <button class="abtn" style="padding:6px 11px;font-size:12px;background:rgba(239,68,68,0.2);color:#fca5a5;" onclick="closeLyricsModal()">✕ Đóng</button>
+      </div>
+    </div>
+    <div class="lyrics-search">
+      <input id="lyricsSearchInput" placeholder="Sai tên bài? Gõ tên bài hát / ca sĩ để tìm lại trên LRCLIB..." onkeydown="if(event.key==='Enter'&&!event.isComposing) searchLyricsManual()">
+      <button class="abtn" style="flex:0 0 auto;padding:6px 14px;font-size:12px;" onclick="searchLyricsManual()">🔍 Tìm lại</button>
+    </div>
+    <div id="lyricsBody" class="lyrics-body">
+      <div style="color:#94a3b8;margin-top:40px;">Chọn một bài hát để xem lời đồng bộ...</div>
+    </div>
+  </div>
+
+  <script>
+    // === TBV HOME SHELL BRIDGE (CHẠY NỀN TRÊN PC / IPHONE / ANDROID) ===
+    const isInHomeShell = (() => {
+      try { return !!(window.parent && window.parent !== window && window.parent.TBVHomeShell); }
+      catch (_) { return false; }
+    })();
+
+    function syncParentMiniPlayer() {
+      if (!isInHomeShell) return;
+      try {
+        const cur = (typeof currentVideoItem !== 'undefined' && isVideoMode && currentVideoItem)
+          ? currentVideoItem
+          : ((typeof appState !== 'undefined' && appState && appState.current) ? appState.current : null);
+        const target = document.getElementById('targetSel')?.value || 'browser';
+        const vp = document.getElementById('videoPlayer');
+        let isPlaying = false;
+        if (typeof isVideoMode !== 'undefined' && isVideoMode && vp && vp.src) {
+          isPlaying = !vp.paused;
+        } else if (target === 'browser') {
+          isPlaying = (typeof browserAudio !== 'undefined' && !browserAudio.paused && !!browserAudio.src);
+        } else {
+          isPlaying = (typeof appState !== 'undefined' && appState && appState.mpd_state === 'play');
+        }
+        window.parent.TBVHomeShell.updateMediaState({
+          hasTrack: !!(cur && cur.title),
+          title: cur ? (cur.title || 'Đang phát') : '',
+          channel: cur ? (cur.channel || (isVideoMode ? 'TBV Video' : 'TBV Media')) : '',
+          thumb: cur ? (cur.thumb || '') : '',
+          isPlaying,
+          target
+        });
+      } catch (_) {}
+    }
+
+    window.TBVMediaBridge = {
+      togglePlay: () => {
+        try {
+          const vp = document.getElementById('videoPlayer');
+          if (typeof isVideoMode !== 'undefined' && isVideoMode && vp && vp.src) {
+            if (vp.paused) vp.play().catch(() => {}); else vp.pause();
+            setTimeout(syncParentMiniPlayer, 80);
+            return;
+          }
+          togglePlayState();
+          setTimeout(syncParentMiniPlayer, 80);
+        } catch (_) {}
+      },
+      prev: () => { try { ctrl('prev'); setTimeout(syncParentMiniPlayer, 180); } catch (_) {} },
+      next: () => { try { ctrl('next'); setTimeout(syncParentMiniPlayer, 180); } catch (_) {} },
+      stop: () => {
+        try {
+          const vp = document.getElementById('videoPlayer');
+          if (typeof isVideoMode !== 'undefined' && isVideoMode && vp) {
+            vp.pause();
+          }
+          ctrl('stop');
+          setTimeout(syncParentMiniPlayer, 80);
+        } catch (_) {}
+      }
+    };
+
+    (function initHomeShellBridge() {
+      const vp = document.getElementById('videoPlayer');
+      if (vp) {
+        ['play', 'pause', 'ended', 'loadedmetadata'].forEach(ev => {
+          vp.addEventListener(ev, syncParentMiniPlayer);
+        });
+        vp.addEventListener('ended', () => {
+          if (typeof isVideoMode !== 'undefined' && isVideoMode) {
+            ctrl('next', { autoEnded: true });
+          }
+        });
+      }
+      // Auto-resume when user taps Play on restored Mini-Player after reloading Home
+      if (new URLSearchParams(window.location.search).get('autoresume') === '1') {
+        const tryAutoResume = () => {
+          if (typeof appState !== 'undefined' && appState && appState.current && appState.current.id) {
+            const target = document.getElementById('targetSel')?.value || 'browser';
+            if (target === 'browser') playOnBrowserAudio(appState.current);
+            else ctrl('resume');
+            return true;
+          }
+          return false;
+        };
+        if (!tryAutoResume()) {
+          let tries = 0;
+          const iv = setInterval(() => {
+            tries++;
+            if (tryAutoResume() || tries > 20) clearInterval(iv);
+          }, 250);
+        }
+      }
+      if (!isInHomeShell) return;
+      const homeBtn = document.getElementById('homeBackBtn');
+      if (homeBtn) {
+        homeBtn.style.display = 'inline-flex';
+        homeBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          syncParentMiniPlayer();
+          window.parent.TBVHomeShell.minimizeMedia();
+        });
+      }
+      if (typeof browserAudio !== 'undefined' && browserAudio) {
+        ['play', 'pause', 'ended', 'loadedmetadata'].forEach(ev => {
+          browserAudio.addEventListener(ev, syncParentMiniPlayer);
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

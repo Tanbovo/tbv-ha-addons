@@ -1,3 +1,10 @@
+## 2.5.1
+
+- Phat nhac YouTube M4A truc tiep (HTTP 206 Range) muot tren iOS/Safari & giu user-gesture.
+- Them prefetch 2 worker + co che cat ngang (preempt) uu tien bai nguoi dung vua bam.
+- Them Lich su nghe/xem 30 ngay (tach theo user, loc theo ngay, tim kiem, xoa) va gop Cho/Thich thanh Thu vien.
+- Nang TTL cache 60 phut, tu don cache chong phinh RAM, validate YouTube ID ca audio/video/HLS, dong nhat bgutil-pot/cache/eq_key va doi ten static/tbv-media.html.
+
 ## 2.5.0
 - **Chống lỗi 403 YouTube toàn diện (`bgutil-pot` + `deno`)**: Tích hợp sẵn máy chủ PO Token `bgutil-pot` (`127.0.0.1:4416`), `deno` (hỗ trợ đa kiến trúc `amd64` & `aarch64`) và `yt-dlp[default]` cùng `bgutil-ytdlp-pot-provider` ngay trong Add-on; bổ sung chiến lược `mweb,web` + fallback pipe an toàn và bật tăng tốc phần cứng **Intel VAAPI** (`video: true`).
 - **Trình phát Video nội tuyến & Chạy nền ổn định**: Nâng cấp khung phát video nội tuyến full-bleed trên đầu trang (`#heroVideoWrap`) chống chồng tiếng giữa audio và video; giữ nhạc chạy nền ổn định (bỏ tự pause ở `pagehide`), đồng bộ `MediaSession` màn hình khóa và hỗ trợ bộ gõ tiếng Việt IME (`!isComposing`) cho cả 3 ô tìm kiếm.
