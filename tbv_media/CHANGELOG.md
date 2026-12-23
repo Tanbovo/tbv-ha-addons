@@ -1,3 +1,9 @@
+## 2.5.2
+- Added Audio-only HLS (`/stream/hls-audio/{vid}/index.m3u8`) for iOS Safari with Range-chunked ffmpeg piping and upstream 200-OK guard.
+- Set Audio HLS segments to 6s (`min_segs=2`), injected `#EXT-X-START:TIME-OFFSET=0.0,PRECISE=YES`, and restored default MPEG-TS PCR buffering.
+- Added HA Add-on `/tmp` cache protection: pre-created `/tmp/tbv_media_cache/hls_audio`, capped retained audio HLS jobs to 2 on HA Add-on, and added 60s periodic cleanup preserving the active track.
+- Added iOS start-at-0:00 guard (with `readyState` check and manual-seek cancellation) plus updated Lock Screen Media Session controls (`prev`/`next`, `seekto`, throttled `setPositionState`).
+
 ## 2.5.1
 
 - Phat nhac YouTube M4A truc tiep (HTTP 206 Range) muot tren iOS/Safari & giu user-gesture.

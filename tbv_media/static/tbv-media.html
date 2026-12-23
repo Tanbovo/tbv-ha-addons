@@ -553,7 +553,7 @@
           <span id="volLabel" style="min-width:34px;">85%</span>
         </div>
       </div>
-      <audio id="browserAudio" crossorigin="anonymous" controls x-webkit-airplay="allow" airplay="allow" style="display:none; width:100%; margin-top:4px;"></audio>
+      <audio id="browserAudio" controls playsinline webkit-playsinline preload="auto" x-webkit-airplay="allow" airplay="allow" style="display:none; width:100%; margin-top:4px;"></audio>
       </div>
       <div id="heroVideoWrap" style="display:none; width:100%; position:relative;">
         <video id="videoPlayer" controls playsinline webkit-playsinline x-webkit-airplay="allow" airplay="allow" preload="auto" style="width:100%; aspect-ratio:16/9; max-height:44vh; display:block; background:#000;"></video>
@@ -696,8 +696,51 @@
     }
 
     const browserAudio = document.getElementById('browserAudio');
+    function syncBrowserPlayUi() {
+      if (document.getElementById('targetSel')?.value !== 'browser') return;
+      const isPlaying = !browserAudio.paused && !!browserAudio.src;
+      heroIsPlaying = isPlaying;
+      const pbtn = document.getElementById('playToggleBtn');
+      if (pbtn) pbtn.textContent = isPlaying ? '⏸' : '▶';
+      const badge = document.getElementById('heroStatus');
+      if (badge && appState.current) badge.textContent = isPlaying ? 'ĐANG PHÁT' : 'ĐÃ TẠM DỪNG';
+      const vinyl = document.getElementById('heroVinyl');
+      if (vinyl) vinyl.classList.toggle('spin', isPlaying);
+    }
     browserAudio.addEventListener('timeupdate', () => {
       if (document.getElementById('targetSel').value === 'browser') renderProgress();
+    });
+    ['loadedmetadata', 'durationchange', 'seeked'].forEach(ev => {
+      browserAudio.addEventListener(ev, () => {
+        if (document.getElementById('targetSel').value === 'browser') renderProgress();
+      });
+    });
+    ['play', 'pause'].forEach(ev => {
+      browserAudio.addEventListener(ev, () => {
+        if (ev === 'play') { try { browserAudio.muted = false; } catch (_) {} }
+        syncBrowserPlayUi();
+        if (document.getElementById('targetSel').value === 'browser') renderProgress();
+      });
+    });
+    ['loadedmetadata', 'canplay', 'playing', 'timeupdate'].forEach(ev => {
+      browserAudio.addEventListener(ev, () => {
+        const t0 = window._tbvForceStartZero || 0;
+        if (!t0) return;
+        if (Date.now() - t0 > 12000) { window._tbvForceStartZero = 0; return; }
+        const ct = Number(browserAudio.currentTime || 0);
+        if (ct > 3) {
+          if (browserAudio.readyState < 1) return;
+          const left = Number(window._tbvForceZeroTries || 0);
+          if (left > 0) {
+            window._tbvForceZeroTries = left - 1;
+            try { browserAudio.currentTime = 0; } catch (_) {}
+          } else {
+            window._tbvForceStartZero = 0;
+          }
+        } else if ((ev === 'playing' || ev === 'timeupdate') && ct >= 0 && ct <= 3 && !browserAudio.paused) {
+          window._tbvForceStartZero = 0;
+        }
+      });
     });
     browserAudio.addEventListener('ended', () => {
       if (document.getElementById('targetSel').value === 'browser') {
@@ -812,7 +855,12 @@
     let eqPreampGain = null;
     let eqSyncTimer = null;
 
+    function isIOSBrowser() {
+      return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    }
+
     function ensureBrowserEqGraph() {
+      if (isIOSBrowser()) return;
       if (eqAudioCtx) {
         if (eqAudioCtx.state === 'suspended') eqAudioCtx.resume().catch(() => {});
         return;
@@ -1078,14 +1126,36 @@
         </details>`;
     }
 
+    function getActiveBrowserMediaEl() {
+      const vp = document.getElementById('videoPlayer');
+      return (typeof isVideoMode !== 'undefined' && isVideoMode && vp && vp.src) ? vp : browserAudio;
+    }
+
+    function getMediaSeekableEnd(el) {
+      if (!el) return 0;
+      if (isFinite(el.duration) && el.duration > 0) return el.duration;
+      try {
+        if (el.seekable && el.seekable.length > 0) {
+          const se = el.seekable.end(el.seekable.length - 1);
+          if (isFinite(se) && se > 0) return se;
+        }
+      } catch (_) {}
+      return 0;
+    }
+
     async function seekToSeconds(sec) {
-      const cur = appState.current;
+      window._tbvForceStartZero = 0;
+      const cur = (typeof isVideoMode !== 'undefined' && isVideoMode && typeof currentVideoItem !== 'undefined' && currentVideoItem)
+        ? currentVideoItem
+        : appState.current;
       if (!cur || cur.type === 'radio') return;
       const target = document.getElementById('targetSel').value;
-      const dur = (target === 'browser' && isFinite(browserAudio.duration) && browserAudio.duration > 0)
-        ? browserAudio.duration
-        : Number(cur.duration || 0);
-      const clamped = dur > 0 ? Math.max(0, Math.min(dur - 1, sec)) : Math.max(0, sec);
+      const activeEl = getActiveBrowserMediaEl();
+      const seekEnd = getMediaSeekableEnd(activeEl);
+      const dur = (target === 'browser' && isFinite(activeEl.duration) && activeEl.duration > 0)
+        ? activeEl.duration
+        : (Number(cur.duration || 0) || seekEnd);
+      const clamped = dur > 0 ? Math.max(0, Math.min(dur - 0.5, sec)) : Math.max(0, sec);
       if (isNativeCastConnected()) {
         window.TBVNative.castControl('seek', clamped * 1000);
         appState.elapsed = clamped;
@@ -1094,8 +1164,10 @@
         return;
       }
       if (target === 'browser') {
-        if (!isFinite(browserAudio.duration) || browserAudio.duration <= 0) return;
-        browserAudio.currentTime = clamped;
+        const maxSeek = seekEnd;
+        if (!maxSeek || maxSeek <= 0) return;
+        const targetPos = Math.max(0, Math.min(Math.max(0, maxSeek - 0.5), sec));
+        try { activeEl.currentTime = targetPos; } catch (_) {}
         renderProgress();
         return;
       }
@@ -1116,9 +1188,10 @@
       const cur = appState.current;
       if (!cur || cur.type === 'radio') return;
       const target = document.getElementById('targetSel').value;
-      const dur = (target === 'browser' && isFinite(browserAudio.duration) && browserAudio.duration > 0)
-        ? browserAudio.duration
-        : Number(cur.duration || 0);
+      const activeEl = getActiveBrowserMediaEl();
+      const dur = (target === 'browser' && isFinite(activeEl.duration) && activeEl.duration > 0)
+        ? activeEl.duration
+        : (Number(cur.duration || 0) || getMediaSeekableEnd(activeEl));
       if (!dur || dur <= 0) return;
       const rect = ev.currentTarget.getBoundingClientRect();
       const clientX = (ev.touches && ev.touches[0]) ? ev.touches[0].clientX : ev.clientX;
@@ -1127,10 +1200,13 @@
     }
 
     function seekRelative(deltaSec) {
-      const cur = appState.current;
+      const cur = (typeof isVideoMode !== 'undefined' && isVideoMode && typeof currentVideoItem !== 'undefined' && currentVideoItem)
+        ? currentVideoItem
+        : appState.current;
       if (!cur || cur.type === 'radio') return;
       const target = document.getElementById('targetSel').value;
-      const nowPos = (target === 'browser') ? Number(browserAudio.currentTime || 0) : Number(appState.elapsed || 0);
+      const activeEl = getActiveBrowserMediaEl();
+      const nowPos = (target === 'browser') ? Number(activeEl.currentTime || 0) : Number(appState.elapsed || 0);
       seekToSeconds(nowPos + deltaSec);
     }
 
@@ -1154,13 +1230,32 @@
           artist: item.channel || 'TBV Media',
           artwork: artUrl ? [{ src: artUrl, sizes: '480x480', type: 'image/jpeg' }] : []
         });
-        navigator.mediaSession.playbackState = 'playing';
-        navigator.mediaSession.setActionHandler('play', () => ctrl('resume'));
-        navigator.mediaSession.setActionHandler('pause', () => ctrl('pause'));
-        navigator.mediaSession.setActionHandler('nexttrack', () => ctrl('next'));
-        navigator.mediaSession.setActionHandler('previoustrack', () => ctrl('prev'));
-        try { navigator.mediaSession.setActionHandler('seekbackward', () => seekRelative(-10)); } catch (_) {}
-        try { navigator.mediaSession.setActionHandler('seekforward', () => seekRelative(10)); } catch (_) {}
+        const target = document.getElementById('targetSel')?.value || 'browser';
+        const _activeEl = getActiveBrowserMediaEl();
+        const _isNowPlaying = (target === 'browser') ? (_activeEl && !_activeEl.paused) : (appState.mpd_state === 'play');
+        navigator.mediaSession.playbackState = _isNowPlaying ? 'playing' : 'paused';
+        const nativeIOSLocal = isIOSBrowser() && target === 'browser' && !isNativeCastConnected();
+        if (nativeIOSLocal) {
+          // Để iOS AVFoundation điều khiển Play/Pause trực tiếp ở tầng Native khi khóa màn hình
+          try { navigator.mediaSession.setActionHandler('play', null); } catch (_) {}
+          try { navigator.mediaSession.setActionHandler('pause', null); } catch (_) {}
+        } else {
+          try { navigator.mediaSession.setActionHandler('play', () => ctrl('resume')); } catch (_) {}
+          try { navigator.mediaSession.setActionHandler('pause', () => ctrl('pause')); } catch (_) {}
+        }
+        // iOS chỉ có tối đa 3 ô nút ngoài màn hình khóa: ưu tiên ⏮ ▶/⏸ ⏭ + thanh kéo tua (seekto)
+        // Nếu bác thích nút ↺10/↻10 hơn thì đổi dòng dưới thành: const useTrackBtns = false;
+        const useTrackBtns = nativeIOSLocal;
+        try { navigator.mediaSession.setActionHandler('nexttrack', () => ctrl('next')); } catch (_) {}
+        try { navigator.mediaSession.setActionHandler('previoustrack', () => ctrl('prev')); } catch (_) {}
+        if (useTrackBtns) {
+          try { navigator.mediaSession.setActionHandler('seekbackward', null); } catch (_) {}
+          try { navigator.mediaSession.setActionHandler('seekforward', null); } catch (_) {}
+        } else {
+          try { navigator.mediaSession.setActionHandler('seekbackward', (d) => seekRelative(-(Number(d?.seekOffset) || 10))); } catch (_) {}
+          try { navigator.mediaSession.setActionHandler('seekforward', (d) => seekRelative(Number(d?.seekOffset) || 10)); } catch (_) {}
+        }
+        try { navigator.mediaSession.setActionHandler('seekto', (d) => { if (d && isFinite(d.seekTime)) seekToSeconds(d.seekTime); }); } catch (_) {}
       } catch (e) {}
     }
 
@@ -1168,6 +1263,7 @@
       if (typeof exitVideoMode === 'function') exitVideoMode(true);
       browserAudio.style.display = 'block';
       let url = '';
+      const isIOS = isIOSBrowser();
       if (item.type === 'radio') url = `./stream/radio/${encodeURIComponent(item.id)}.mp3`;
       else if (item.type === 'nas') {
         const lowerId = String(item.id || '').toLowerCase();
@@ -1178,13 +1274,21 @@
         else if (lowerId.endsWith('.wav')) streamExt = '.wav';
         url = `./stream/nas${streamExt}?src=${encodeURIComponent(item.src || activeNasSrc)}&path=${encodeURIComponent(item.id)}&client=browser`;
       }
-      else url = `./stream/audio/${encodeURIComponent(item.id)}.m4a?client=browser`;
+      else url = isIOS
+        ? `./stream/hls-audio/${encodeURIComponent(item.id)}/index.m3u8`
+        : `./stream/audio/${encodeURIComponent(item.id)}.m4a?client=browser`;
+      try { browserAudio.pause(); } catch (_) {}
+      browserAudio.muted = false;
+      window._tbvForceStartZero = (item && item.type !== 'radio') ? Date.now() : 0;
+      window._tbvForceZeroTries = 4;
       browserAudio.src = url;
       browserAudio.volume = Math.max(0, Math.min(1, Number(document.getElementById('volRange').value || 85) / 100));
+      browserAudio.load();
       browserAudio.play().catch(() => {});
       updateMediaSession(item);
     }
 
+    let _lastMsPosKey = '', _lastMsPosAt = 0, _lastMsPosVal = -1;
     function renderProgress() {
       if (typeof syncLyricsHighlight === 'function') syncLyricsHighlight(false);
       const cur = appState.current;
@@ -1195,18 +1299,34 @@
       if (!cur) { elEl.textContent = '0:00'; totEl.textContent = '0:00'; bar.style.width = '0%'; return; }
       if (target === 'browser') {
         const e = browserAudio.currentTime || 0;
-        const d = (isFinite(browserAudio.duration) && browserAudio.duration > 0) ? browserAudio.duration : (cur.duration || 0);
+        const elDur = (isFinite(browserAudio.duration) && browserAudio.duration > 0) ? browserAudio.duration : 0;
+        const seekEnd = getMediaSeekableEnd(browserAudio);
+        const d = elDur || Number(cur.duration || 0) || seekEnd;
         elEl.textContent = cur.type === 'radio' ? 'LIVE' : fmtDur(e);
         totEl.textContent = d > 0 ? fmtDur(d) : 'LIVE';
         bar.style.width = (d > 0 ? Math.min(100, (e / d) * 100) : 0) + '%';
-        if (cur.type !== 'radio' && 'mediaSession' in navigator && typeof navigator.mediaSession.setPositionState === 'function' && isFinite(browserAudio.duration) && browserAudio.duration > 0) {
-          try {
-            navigator.mediaSession.setPositionState({
-              duration: browserAudio.duration,
-              playbackRate: browserAudio.playbackRate || 1,
-              position: Math.min(browserAudio.duration, Math.max(0, e))
-            });
-          } catch (_) {}
+        if (cur.type !== 'radio' && 'mediaSession' in navigator && typeof navigator.mediaSession.setPositionState === 'function' && d > 0 && browserAudio.readyState >= 1) {
+          const _nowMs = Date.now();
+          const _isPaused = !!browserAudio.paused;
+          const _pos = Math.min(d, Math.max(0, e));
+          const _stateKey = `${cur.id || ''}|${Math.round(d)}|${_isPaused ? 'P' : 'R'}`;
+          const _trackOrDurChanged = _stateKey.slice(0, _stateKey.lastIndexOf('|')) !== _lastMsPosKey.slice(0, _lastMsPosKey.lastIndexOf('|'));
+          const _jumped = Math.abs(_pos - _lastMsPosVal) >= 1.5;
+          if (_stateKey !== _lastMsPosKey || _jumped || (!_isPaused && (_nowMs - _lastMsPosAt) >= 2000)) {
+            _lastMsPosKey = _stateKey;
+            _lastMsPosAt = _nowMs;
+            _lastMsPosVal = _pos;
+            try {
+              navigator.mediaSession.playbackState = _isPaused ? 'paused' : 'playing';
+              if (!_isPaused || _jumped || _trackOrDurChanged) {
+                navigator.mediaSession.setPositionState({
+                  duration: d,
+                  playbackRate: browserAudio.playbackRate || 1,
+                  position: _pos
+                });
+              }
+            } catch (_) {}
+          }
         }
       } else {
         const e = Number(appState.elapsed || 0);
@@ -1719,7 +1839,9 @@
         return;
       }
       if (cur.type !== 'nas' || !cur.id) {
-        el.textContent = (document.getElementById('targetSel')?.value === 'browser') ? '🎧 YouTube Audio · AAC/M4A · Direct Range' : '🎧 YouTube Audio · MP3 · 192 kbps · 44.1 kHz · Stereo';
+        el.textContent = (document.getElementById('targetSel')?.value === 'browser')
+          ? (isIOSBrowser() ? '🎧 YouTube Audio · AAC · Apple HLS' : '🎧 YouTube Audio · AAC/M4A · Direct Range')
+          : '🎧 YouTube Audio · MP3 · 192 kbps · 44.1 kHz · Stereo';
         el.style.display = 'inline-flex';
         return;
       }
@@ -2383,6 +2505,7 @@
       const target = document.getElementById('targetSel').value;
       if (target !== 'browser') { browserAudio.pause(); browserAudio.style.display = 'none'; if (isVideoMode) exitVideoMode(true); }
       await ctrl('select_target');
+      if (appState.current) updateMediaSession(appState.current);
       toast('🔊 Đã chuyển thiết bị phát');
     }
 

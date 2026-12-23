@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TBV Media v2.5.1 — Unified Media Center
+"""TBV Media v2.5.2 — Unified Media Center
 Runs identically as:
   - Home Assistant Add-on (auto-detected via SUPERVISOR_TOKEN, port 8099, Ingress)
   - Standalone Server on LXC 102 / Linux (port 8097, Nginx auth_request multi-user isolation)
@@ -939,9 +939,16 @@ async def control_target(target, action, volume=None, position=None):
 
 async def background_loop():
     last_state = None
+    _last_hls_gc = 0.0
     while True:
         await asyncio.sleep(3)
         try:
+            _now_gc = time.time()
+            if _now_gc - _last_hls_gc >= 60:
+                _last_hls_gc = _now_gc
+                _cur_gc = STATE.get("current")
+                _keep_gc = _cur_gc.get("id") if isinstance(_cur_gc, dict) else None
+                await _cleanup_old_hls_audio(keep_vid=_keep_gc, force=False)
             su = float(STATE.get("sleep_until") or 0)
             if su > 0 and time.time() >= su:
                 STATE["sleep_until"] = 0
@@ -2493,7 +2500,11 @@ async def _cleanup_old_hls(keep_vid=None, force=False):
             except Exception:
                 pass
 
-async def _run_hls_attempt(cmd, m3u8_path, safe_vid, label, pipe_ytdlp_cmd=None, request=None):
+async def _run_hls_attempt(
+    cmd, m3u8_path, safe_vid, label,
+    pipe_ytdlp_cmd=None, request=None,
+    min_segs=1, wait_endlist_sec=0.0, feed_fn=None, out_meta=None
+):
     async def _stop(p):
         if p is not None:
             try:
@@ -2503,7 +2514,17 @@ async def _run_hls_attempt(cmd, m3u8_path, safe_vid, label, pipe_ytdlp_cmd=None,
             except Exception:
                 pass
 
+    async def _cancel_feed(t):
+        if t is not None and not t.done():
+            t.cancel()
+            try:
+                await asyncio.wait_for(asyncio.gather(t, return_exceptions=True), timeout=2)
+            except Exception:
+                pass
+
     yt_proc = None
+    feed_task = None
+    feed_state = {"saw_403": False}
     if pipe_ytdlp_cmd:
         r_fd, w_fd = os.pipe()
         try:
@@ -2520,26 +2541,54 @@ async def _run_hls_attempt(cmd, m3u8_path, safe_vid, label, pipe_ytdlp_cmd=None,
             if r_fd >= 0: os.close(r_fd)
             await _stop(yt_proc)
             raise
+    elif feed_fn is not None:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+        )
+        feed_task = feed_fn(proc, feed_state)
     else:
         proc = await asyncio.create_subprocess_exec(
             *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
         )
 
     disconnected = False
+    ready_since = None
     try:
-        for _ in range(75):
+        for _ in range(100):
             if request is not None and _client_disconnected(request):
                 disconnected = True
                 break
+            seg_cnt = 0
+            has_end = False
             if os.path.isfile(m3u8_path):
                 try:
                     with open(m3u8_path, "r", encoding="utf-8", errors="ignore") as f:
-                        if ".ts" in f.read():
-                            print(f"[TBV Media] HLS ready ({label}) for {safe_vid}", flush=True)
-                            return proc, yt_proc, False
+                        mtxt = f.read()
+                    seg_cnt = mtxt.count(".ts")
+                    has_end = "#EXT-X-ENDLIST" in mtxt
                 except Exception:
                     pass
+            if (has_end and seg_cnt >= 1) or (proc.returncode == 0 and seg_cnt >= 1):
+                if isinstance(out_meta, dict):
+                    out_meta["feed_task"] = feed_task
+                print(f"[TBV Media] HLS ready-vod ({label}, segs={seg_cnt}) for {safe_vid}", flush=True)
+                return proc, yt_proc, False
+            if seg_cnt >= max(1, int(min_segs)):
+                if wait_endlist_sec <= 0:
+                    if isinstance(out_meta, dict):
+                        out_meta["feed_task"] = feed_task
+                    print(f"[TBV Media] HLS ready ({label}, segs={seg_cnt}) for {safe_vid}", flush=True)
+                    return proc, yt_proc, False
+                now_m = time.monotonic()
+                if ready_since is None:
+                    ready_since = now_m
+                elif (now_m - ready_since) >= wait_endlist_sec:
+                    if isinstance(out_meta, dict):
+                        out_meta["feed_task"] = feed_task
+                    print(f"[TBV Media] HLS ready ({label}, segs={seg_cnt}) for {safe_vid}", flush=True)
+                    return proc, yt_proc, False
             if proc.returncode is not None:
+                await _cancel_feed(feed_task)
                 try:
                     err = (await asyncio.wait_for(proc.stderr.read(), timeout=2)).decode("utf-8", errors="ignore")[-260:]
                 except Exception:
@@ -2554,18 +2603,20 @@ async def _run_hls_attempt(cmd, m3u8_path, safe_vid, label, pipe_ytdlp_cmd=None,
                 extra = f" | yt-dlp: {yt_err}" if yt_err else ""
                 print(f"[TBV Media] HLS attempt [{label}] failed ({safe_vid}): {err}{extra}", flush=True)
                 combined = err + " " + yt_err
-                return None, None, ("403" in combined or "Forbidden" in combined)
-            await asyncio.sleep(0.2)
+                return None, None, (bool(feed_state.get("saw_403")) or "403" in combined or "Forbidden" in combined)
+            await asyncio.sleep(0.15)
     except asyncio.CancelledError:
+        await _cancel_feed(feed_task)
         await _stop(proc)
         await _stop(yt_proc)
         raise
 
     if not disconnected:
         print(f"[TBV Media] HLS attempt [{label}] timeout ({safe_vid})", flush=True)
+    await _cancel_feed(feed_task)
     await _stop(proc)
     await _stop(yt_proc)
-    return None, None, False
+    return None, None, bool(feed_state.get("saw_403"))
 
 async def ensure_hls_stream(vid, request=None):
     safe_vid = re.sub(r"[^A-Za-z0-9_-]", "", vid)
@@ -2676,6 +2727,28 @@ async def ensure_hls_stream(vid, request=None):
         raise RuntimeError("All HLS attempts failed")
 
 
+def _inject_hls_start_zero(body):
+    if not body or "#EXT-X-START:" in body:
+        return body
+    lines = body.splitlines()
+    out = []
+    inserted = False
+    for ln in lines:
+        out.append(ln)
+        if not inserted and ln.startswith("#EXT-X-PLAYLIST-TYPE:"):
+            out.append("#EXT-X-START:TIME-OFFSET=0.0,PRECISE=YES")
+            inserted = True
+    if not inserted:
+        new_out = []
+        for ln in out:
+            new_out.append(ln)
+            if not inserted and ln.startswith("#EXTM3U"):
+                new_out.append("#EXT-X-START:TIME-OFFSET=0.0,PRECISE=YES")
+                inserted = True
+        out = new_out
+    return "\n".join(out) + ("\n" if body.endswith("\n") else "")
+
+
 async def handle_stream_hls_m3u8(request):
     vid = request.match_info["vid"]
     if not _is_valid_yt_vid(vid):
@@ -2683,7 +2756,7 @@ async def handle_stream_hls_m3u8(request):
     try:
         _, m3u8_path = await ensure_hls_stream(vid, request=request)
         with open(m3u8_path, "r", encoding="utf-8", errors="ignore") as f:
-            body = f.read()
+            body = _inject_hls_start_zero(f.read())
         return web.Response(
             text=body,
             headers={
@@ -2704,6 +2777,386 @@ async def handle_stream_hls_seg(request):
     if not safe_vid or not re.fullmatch(r"seg_\d{4}\.ts", seg):
         return web.Response(status=400, text="Invalid segment")
     seg_path = os.path.join(HLS_ROOT, safe_vid, seg)
+    if not os.path.isfile(seg_path):
+        return web.Response(status=404, text="Segment not found")
+    return web.FileResponse(
+        seg_path,
+        headers={
+            "Content-Type": "video/mp2t",
+            "Cache-Control": "public, max-age=3600",
+            **_video_cors_headers(),
+        },
+    )
+
+
+HLS_AUDIO_ROOT = os.environ.get("TBV_MEDIA_HLS_AUDIO_DIR", os.path.join(_CACHE_BASE, "hls_audio"))
+HLS_AUDIO_JOBS = {}  # safe_vid -> {"proc": Process, "yt_proc": Process|None, "dir": str, "ts": float}
+_HLS_AUDIO_LOCKS = {}
+
+
+async def _reap_proc_bg(proc):
+    if proc is None:
+        return
+    try:
+        await proc.wait()
+    except Exception:
+        pass
+
+
+async def _stop_audio_hls_job(job):
+    if not job:
+        return
+    ft = job.get("feed_task")
+    if ft is not None and not ft.done():
+        ft.cancel()
+        try:
+            await asyncio.wait_for(asyncio.gather(ft, return_exceptions=True), timeout=2)
+        except Exception:
+            pass
+    for pk in ("proc", "yt_proc"):
+        await _kill_wait(job.get(pk))
+
+
+async def _cleanup_old_hls_audio(keep_vid=None, force=False):
+    os.makedirs(HLS_AUDIO_ROOT, exist_ok=True)
+    now = time.time()
+    for k in list(HLS_AUDIO_JOBS.keys()):
+        if k == keep_vid and not force:
+            continue
+        job = HLS_AUDIO_JOBS.get(k)
+        if job and (force or (now - job.get("ts", 0) > 180)):
+            await _stop_audio_hls_job(job)
+            HLS_AUDIO_JOBS.pop(k, None)
+            try:
+                shutil.rmtree(job["dir"], ignore_errors=True)
+            except Exception:
+                pass
+    max_jobs = 2 if IS_HA_ADDON else 3
+    if len(HLS_AUDIO_JOBS) > max_jobs:
+        ordered = sorted(HLS_AUDIO_JOBS.items(), key=lambda kv: kv[1].get("ts", 0))
+        for k, job in ordered[:-max_jobs]:
+            if k == keep_vid and not force:
+                continue
+            await _stop_audio_hls_job(job)
+            HLS_AUDIO_JOBS.pop(k, None)
+            try:
+                shutil.rmtree(job["dir"], ignore_errors=True)
+            except Exception:
+                pass
+
+
+def _make_range_feed_fn(url, hdrs, total_hint=None):
+    def _starter(proc, state):
+        async def _feeder():
+            sess = _get_http_session()
+            chunk_size = 1572864  # 1.5 MB per Range chunk to bypass YouTube single-stream pacing
+            offset = 0
+            total_len = None
+            if total_hint is not None and str(total_hint).isdigit():
+                total_len = int(total_hint)
+            base_hdr = {k: v for k, v in (hdrs or {}).items() if str(k).lower() not in ("range", "host")}
+            t_req = ClientTimeout(total=35, sock_connect=10, sock_read=15)
+            try:
+                while proc.returncode is None and proc.stdin is not None and not proc.stdin.is_closing():
+                    if total_len is not None and offset >= total_len:
+                        break
+                    end = (min(total_len - 1, offset + chunk_size - 1)) if total_len else (offset + chunk_size - 1)
+                    req_hdr = dict(base_hdr)
+                    req_hdr["Range"] = f"bytes={offset}-{end}"
+                    chunk_ok = False
+                    stop_all = False
+                    for retry in range(3):
+                        if proc.returncode is not None or proc.stdin is None or proc.stdin.is_closing():
+                            stop_all = True
+                            break
+                        got = 0
+                        try:
+                            async with sess.get(url, headers=req_hdr, timeout=t_req) as resp:
+                                if resp.status == 200 and offset > 0:
+                                    stop_all = True
+                                    break
+                                if resp.status in (403, 410):
+                                    state["saw_403"] = True
+                                    stop_all = True
+                                    break
+                                if resp.status == 416:
+                                    stop_all = True
+                                    break
+                                if resp.status not in (200, 206):
+                                    if retry < 2:
+                                        await asyncio.sleep(0.35)
+                                        continue
+                                    stop_all = True
+                                    break
+                                cr = resp.headers.get("Content-Range", "")
+                                if "/" in cr:
+                                    tot = cr.rsplit("/", 1)[-1].strip()
+                                    if tot.isdigit():
+                                        total_len = int(tot)
+                                elif resp.status == 200 and (resp.headers.get("Content-Length") or "").isdigit():
+                                    total_len = int(resp.headers["Content-Length"])
+                                async for data in resp.content.iter_chunked(65536):
+                                    if proc.returncode is not None or proc.stdin is None or proc.stdin.is_closing():
+                                        stop_all = True
+                                        break
+                                    proc.stdin.write(data)
+                                    await proc.stdin.drain()
+                                    got += len(data)
+                                offset += got
+                                chunk_ok = True
+                                if resp.status == 200 or got == 0 or (total_len is not None and offset >= total_len):
+                                    stop_all = True
+                                break
+                        except (BrokenPipeError, ConnectionResetError):
+                            stop_all = True
+                            break
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception:
+                            if got > 0:
+                                offset += got
+                                req_hdr["Range"] = f"bytes={offset}-{end}"
+                            if retry < 2:
+                                await asyncio.sleep(0.4)
+                                continue
+                            stop_all = True
+                            break
+                    if stop_all or not chunk_ok:
+                        break
+            except asyncio.CancelledError:
+                raise
+            finally:
+                if proc.stdin is not None and not proc.stdin.is_closing():
+                    try:
+                        proc.stdin.close()
+                    except Exception:
+                        pass
+        return asyncio.create_task(_feeder())
+    return _starter
+
+
+def _build_audio_hls_candidates(info, hls_out):
+    reconnect = [
+        "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
+        "-probesize", "500000", "-analyzeduration", "500000",
+    ]
+    candidates = []
+    seen = set()
+
+    def add_url(label, url, hdrs, can_copy=False, total_hint=None, allow_range_pipe=False):
+        if not url or url in seen:
+            return
+        seen.add(url)
+        hdr_args = _ffmpeg_header_args(hdrs)
+        if allow_range_pipe and can_copy:
+            candidates.append((
+                f"{label}-range-copy",
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-fflags", "+genpts",
+                    "-probesize", "500000", "-analyzeduration", "500000",
+                    "-i", "pipe:0",
+                    "-vn", "-map", "0:a:0", "-c:a", "copy",
+                    "-avoid_negative_ts", "make_zero",
+                    *hls_out,
+                ],
+                _make_range_feed_fn(url, hdrs, total_hint=total_hint),
+            ))
+        if can_copy:
+            candidates.append((
+                f"{label}-copy",
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-fflags", "+genpts",
+                    *reconnect, *hdr_args, "-i", url,
+                    "-vn", "-map", "0:a:0", "-c:a", "copy",
+                    "-avoid_negative_ts", "make_zero",
+                    *hls_out,
+                ],
+                None,
+            ))
+        candidates.append((
+            f"{label}-aac",
+            [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                *reconnect, *hdr_args, "-i", url,
+                "-vn", "-map", "0:a:0", "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+                *hls_out,
+            ],
+            None,
+        ))
+
+    va = info.get("verified_audio")
+    if va and va.get("url"):
+        add_url("dash-va", va["url"], va.get("headers"), can_copy=True, total_hint=va.get("content_length"), allow_range_pipe=True)
+    if info.get("dash_a"):
+        add_url("dash-a", info["dash_a"], info.get("dash_a_headers"), can_copy=bool(info.get("dash_a_aac")), allow_range_pipe=bool(info.get("dash_a_aac")))
+    if info.get("hls_a"):
+        add_url("hls-a", info["hls_a"], info.get("hls_a_headers"), can_copy=False)
+    if info.get("hls_muxed"):
+        add_url("hls-muxed", info["hls_muxed"], info.get("hls_muxed_headers"), can_copy=False)
+    if info.get("prog") and not info.get("prog_dead"):
+        add_url("prog-mp4", info["prog"]["url"], info["prog"].get("headers"), can_copy=False)
+    return candidates
+
+
+async def ensure_hls_audio_stream(vid, request=None):
+    safe_vid = re.sub(r"[^A-Za-z0-9_-]", "", vid)
+    if not safe_vid:
+        raise RuntimeError("Invalid video id")
+    if len(_HLS_AUDIO_LOCKS) > 200:
+        for _k in [k for k, v in _HLS_AUDIO_LOCKS.items() if not v.locked()]:
+            _HLS_AUDIO_LOCKS.pop(_k, None)
+    lock = _HLS_AUDIO_LOCKS.setdefault(safe_vid, asyncio.Lock())
+    async with lock:
+        hls_dir = os.path.join(HLS_AUDIO_ROOT, safe_vid)
+        m3u8_path = os.path.join(hls_dir, "index.m3u8")
+
+        existing = HLS_AUDIO_JOBS.get(safe_vid)
+        if existing and os.path.isfile(m3u8_path):
+            p = existing.get("proc")
+            p_rc = p.returncode if p is not None else 0
+            ended = False
+            try:
+                with open(m3u8_path, "r", encoding="utf-8", errors="ignore") as f:
+                    ended = "#EXT-X-ENDLIST" in f.read()
+            except Exception:
+                ended = False
+            if p_rc in (None, 0) or ended:
+                existing["ts"] = time.time()
+                return hls_dir, m3u8_path
+            await _stop_audio_hls_job(existing)
+            HLS_AUDIO_JOBS.pop(safe_vid, None)
+
+        if request is not None and _client_disconnected(request):
+            raise asyncio.CancelledError()
+        info = await _resolve_and_verify_yt(vid, force_refresh=False, check_video=False, is_user=True)
+        if request is not None and _client_disconnected(request):
+            raise asyncio.CancelledError()
+
+        await _cleanup_old_hls_audio(keep_vid=safe_vid)
+        shutil.rmtree(hls_dir, ignore_errors=True)
+        os.makedirs(hls_dir, exist_ok=True)
+
+        seg_pat = os.path.join(hls_dir, "seg_%04d.ts")
+        hls_out = [
+            "-f", "hls", "-hls_time", "6", "-hls_list_size", "0",
+            "-hls_playlist_type", "event", "-hls_flags", "temp_file",
+            "-hls_segment_filename", seg_pat, m3u8_path,
+        ]
+
+        def _clear_dir():
+            for fn in os.listdir(hls_dir):
+                try:
+                    os.remove(os.path.join(hls_dir, fn))
+                except Exception:
+                    pass
+
+        def _register_job(proc, yt_proc, feed_task=None):
+            asyncio.create_task(_reap_proc_bg(proc))
+            if yt_proc is not None:
+                asyncio.create_task(_reap_proc_bg(yt_proc))
+            HLS_AUDIO_JOBS[safe_vid] = {
+                "proc": proc,
+                "yt_proc": yt_proc,
+                "feed_task": feed_task,
+                "dir": hls_dir,
+                "ts": time.time(),
+            }
+
+        async def _try_info(cur_info):
+            got_403 = False
+            for lbl, cmd, feed_fn in _build_audio_hls_candidates(cur_info, hls_out):
+                if request is not None and _client_disconnected(request):
+                    raise asyncio.CancelledError()
+                _clear_dir()
+                meta = {}
+                proc, yt_proc, s403 = await _run_hls_attempt(
+                    cmd, m3u8_path, safe_vid, f"audio-{lbl}",
+                    request=request, min_segs=2, wait_endlist_sec=0.8,
+                    feed_fn=feed_fn, out_meta=meta
+                )
+                if proc is not None:
+                    return proc, yt_proc, meta.get("feed_task"), False
+                if s403:
+                    got_403 = True
+            return None, None, None, got_403
+
+        proc, yt_proc, feed_task, saw_403 = await _try_info(info)
+        if proc is not None:
+            _register_job(proc, yt_proc, feed_task)
+            return hls_dir, m3u8_path
+
+        if saw_403:
+            if request is not None and _client_disconnected(request):
+                raise asyncio.CancelledError()
+            STREAM_CACHE.pop(("vid_info", vid), None)
+            try:
+                alt_info = await _resolve_and_verify_yt(vid, force_refresh=True, check_video=False, is_user=True)
+                proc, yt_proc, feed_task, _ = await _try_info(alt_info)
+                if proc is not None:
+                    _register_job(proc, yt_proc, feed_task)
+                    return hls_dir, m3u8_path
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                print(f"[TBV Media] Audio HLS refresh failed ({vid}): {e}", flush=True)
+
+        url_yt = f"https://www.youtube.com/watch?v={vid}"
+        for _wc in (False, True):
+            if request is not None and _client_disconnected(request):
+                raise asyncio.CancelledError()
+            ctag = "mweb" if _wc else "def"
+            yt_pipe_cmd = _yt_dlp_base_args(with_clients=_wc) + [
+                "-f", "bestaudio[ext=m4a]/bestaudio/best", "-o", "-", url_yt
+            ]
+            ff_cmd = [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-i", "pipe:0", "-vn", "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+                *hls_out,
+            ]
+            _clear_dir()
+            proc, yt_proc, _ = await _run_hls_attempt(
+                ff_cmd, m3u8_path, safe_vid, f"audio-pipe-{ctag}",
+                pipe_ytdlp_cmd=yt_pipe_cmd, request=request, min_segs=2, wait_endlist_sec=0.8
+            )
+            if proc is not None:
+                _register_job(proc, yt_proc)
+                return hls_dir, m3u8_path
+
+        STREAM_CACHE.pop(("vid_info", vid), None)
+        raise RuntimeError("All Audio HLS attempts failed")
+
+
+async def handle_stream_hls_audio_m3u8(request):
+    vid = request.match_info["vid"]
+    if not _is_valid_yt_vid(vid):
+        return web.Response(status=400, text="Invalid YouTube video ID")
+    try:
+        _, m3u8_path = await ensure_hls_audio_stream(vid, request=request)
+        with open(m3u8_path, "r", encoding="utf-8", errors="ignore") as f:
+            body = _inject_hls_start_zero(f.read())
+        return web.Response(
+            text=body,
+            headers={
+                "Content-Type": "application/vnd.apple.mpegurl",
+                "Cache-Control": "no-cache, no-store",
+                **_video_cors_headers(),
+            },
+        )
+    except asyncio.CancelledError:
+        return web.Response(status=499)
+    except Exception as e:
+        print(f"[TBV Media] Audio HLS m3u8 error ({vid}): {e}", flush=True)
+        return web.Response(status=502, text=str(e))
+
+
+async def handle_stream_hls_audio_seg(request):
+    safe_vid = re.sub(r"[^A-Za-z0-9_-]", "", request.match_info["vid"])
+    seg = request.match_info["seg"]
+    if not safe_vid or not re.fullmatch(r"seg_\d{4}\.ts", seg):
+        return web.Response(status=400, text="Invalid segment")
+    seg_path = os.path.join(HLS_AUDIO_ROOT, safe_vid, seg)
     if not os.path.isfile(seg_path):
         return web.Response(status=404, text="Segment not found")
     return web.FileResponse(
@@ -3751,6 +4204,7 @@ async def on_cleanup(app):
         await _HTTP_SESSION.close()
         _HTTP_SESSION = None
     await _cleanup_old_hls(keep_vid=None, force=True)
+    await _cleanup_old_hls_audio(keep_vid=None, force=True)
 
 
 app = web.Application()
@@ -3779,6 +4233,10 @@ app.router.add_get("/stream/video/{vid}", handle_stream_video)
 app.router.add_route("OPTIONS", "/stream/video/{vid}", handle_stream_video_options)
 app.router.add_get("/stream/hls/{vid}/index.m3u8", handle_stream_hls_m3u8)
 app.router.add_get("/stream/hls/{vid}/{seg}", handle_stream_hls_seg)
+app.router.add_get("/stream/hls-audio/{vid}/index.m3u8", handle_stream_hls_audio_m3u8)
+app.router.add_route("OPTIONS", "/stream/hls-audio/{vid}/index.m3u8", handle_stream_video_options)
+app.router.add_get("/stream/hls-audio/{vid}/{seg}", handle_stream_hls_audio_seg)
+app.router.add_route("OPTIONS", "/stream/hls-audio/{vid}/{seg}", handle_stream_video_options)
 app.router.add_get("/stream/radio/{sid}", handle_stream_radio)
 
 # ===========================================================================
@@ -4358,5 +4816,5 @@ app.router.add_get("/cast-stream/{tok}/{fname}", handle_cast_stream)
 app.router.add_route("OPTIONS", "/cast-stream/{tok}/{fname}", handle_cast_stream_options)
 
 if __name__ == "__main__":
-    print(f"[TBV Media v2.5.1] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
+    print(f"[TBV Media v2.5.2] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
     web.run_app(app, host="0.0.0.0", port=PORT)
