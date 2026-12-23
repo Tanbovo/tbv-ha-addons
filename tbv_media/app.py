@@ -3156,6 +3156,9 @@ async def handle_stream_hls_audio_seg(request):
     seg = request.match_info["seg"]
     if not safe_vid or not re.fullmatch(r"seg_\d{4}\.ts", seg):
         return web.Response(status=400, text="Invalid segment")
+    job = HLS_AUDIO_JOBS.get(safe_vid)
+    if job:
+        job["ts"] = time.time()
     seg_path = os.path.join(HLS_AUDIO_ROOT, safe_vid, seg)
     if not os.path.isfile(seg_path):
         return web.Response(status=404, text="Segment not found")
