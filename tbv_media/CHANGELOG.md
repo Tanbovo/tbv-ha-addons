@@ -1,3 +1,9 @@
+## 2.6.0
+- **Truyền hình Tivi (IPTV / M3U) hợp nhất cùng Radio**: Gộp tab **TV & Radio**, hỗ trợ phát HLS/M3U8 trực tiếp qua proxy an toàn (0% FFmpeg), tự động gộp kênh trùng từ nhiều nguồn M3U và chuyển luồng dự phòng tự động.
+- **Tự động rò luồng ngầm 24/7**: Tự kiểm tra trạng thái sống/chết của kênh mỗi 10 phút, hiển thị tỷ lệ luồng (`1/1`, `1/2`, `0/1`), tự khóa mờ kênh chết và lọc nhanh `Tất cả / Online / Offline`.
+- **Tùy chỉnh & kéo-thả sắp xếp theo từng tài khoản**: Mỗi tài khoản tự tạo/đổi tên/xóa nhóm, đổi tên kênh, giữ 3 giây để kéo thả đổi vị trí kênh (kiểu màn hình chính iPhone) và đồng bộ trên mọi thiết bị.
+- **Thiết kế lại tab Cài đặt siêu gọn & Tăng tốc 9x**: Nén Gzip (chạy trong luồng nền) + cache gộp danh sách kênh (chạy mượt với >10.000 kênh), ghim cứng thanh tìm kiếm có Micro giọng nói, và gia cố bảo mật SSRF/redirect + rate-limit.
+
 ## 2.5.2
 - Added Audio-only HLS (`/stream/hls-audio/{vid}/index.m3u8`) for iOS Safari with Range-chunked ffmpeg piping and upstream 200-OK guard.
 - Set Audio HLS segments to 6s (`min_segs=2`), injected `#EXT-X-START:TIME-OFFSET=0.0,PRECISE=YES`, and restored default MPEG-TS PCR buffering.

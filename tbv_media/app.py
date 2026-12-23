@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""TBV Media v2.5.2 — Unified Media Center
+"""TBV Media v2.6.0 — Unified Media Center
 Runs identically as:
   - Home Assistant Add-on (auto-detected via SUPERVISOR_TOKEN, port 8099, Ingress)
   - Standalone Server on LXC 102 / Linux (port 8097, Nginx auth_request multi-user isolation)
 """
 import asyncio
+import ipaddress
 import hashlib
 import json
 import mimetypes
@@ -217,6 +218,8 @@ def load_state():
             "mpd_bt_port": int(OPTIONS.get("mpd_bt_port", 6600) or 6600),
         },
         "nas_sources": [],
+        "iptv_sources": [],
+        "iptv_meta": {"custom_groups": [], "group_renames": {}, "channel_overrides": {}, "channel_order": []},
         "users": {},
     }
     src_file = STATE_FILE if os.path.isfile(STATE_FILE) else (LEGACY_MUSIC_STATE if os.path.isfile(LEGACY_MUSIC_STATE) else None)
@@ -1763,7 +1766,7 @@ async def handle_history_add(request):
     dt = _dt.datetime.fromtimestamp(now, _VN_TZ)
     dvn, tvn = dt.strftime("%Y-%m-%d"), dt.strftime("%H:%M")
     tp, iid = str(it.get("type") or "youtube")[:20], str(it.get("id"))[:300]
-    e = {"id": iid, "type": tp, "title": str(it.get("title") or iid)[:240], "channel": str(it.get("channel") or "")[:160], "thumb": str(it.get("thumb") or "")[:500], "duration": str(it.get("duration") or "")[:32], "src": str(it.get("src") or "")[:80], "play_mode": "video" if body.get("play_mode") == "video" else "audio", "played_at": int(now), "date_vn": dvn, "time_vn": tvn}
+    e = {"id": iid, "type": tp, "title": str(it.get("title") or iid)[:240], "channel": str(it.get("channel") or "")[:160], "thumb": str(it.get("thumb") or "")[:500], "duration": str(it.get("duration") or "")[:32], "src": str(it.get("src") or "")[:80], "url": str(it.get("url") or "")[:800], "ua": str(it.get("ua") or "")[:240], "referer": str(it.get("referer") or "")[:400], "play_mode": "video" if body.get("play_mode") == "video" else "audio", "played_at": int(now), "date_vn": dvn, "time_vn": tvn}
     _adm, _uk = get_req_auth(request)
     _hf = _history_file_for(_adm, _uk)
     items = [x for x in _load_history_items(_hf) if not (x.get("id") == iid and x.get("type") == tp and x.get("date_vn") == dvn)]
@@ -4554,7 +4557,7 @@ async def _fetch_lrclib(title, artist="", duration=0, custom_q=""):
     q_clean = _clean_lyrics_query(custom_q or title)
     if not q_clean:
         return None
-    headers = {"User-Agent": "TBV-Media/2.3.0 (https://github.com/Tanbovo/tbv-ha-addons)"}
+    headers = {"User-Agent": "TBV-Media/2.6.0 (https://github.com/Tanbovo/tbv-ha-addons)"}
     timeout = ClientTimeout(total=8)
     async with ClientSession(timeout=timeout, headers=headers) as sess:
         # Try exact /api/get when artist & title available and no custom override
@@ -4816,8 +4819,827 @@ async def handle_cast_stream(request):
 
 app.router.add_post("/api/cast-token", handle_cast_token)
 app.router.add_get("/cast-stream/{tok}/{fname}", handle_cast_stream)
+
+
+# ================= IPTV / LIVE TV (ADMIN-MANAGED M3U) =================
+import urllib.parse as _iptv_urlparse
+
+DEFAULT_IPTV_SOURCES = [
+    {
+        "id": "vn_fta_public",
+        "name": "Truyen hinh Viet Nam (FTA Cong khai)",
+        "url": "https://iptv-org.github.io/iptv/countries/vn.m3u",
+        "enabled": True,
+    }
+]
+_IPTV_CACHE = {"ts": 0.0, "channels": [], "key": ""}
+_IPTV_CACHE_TTL = 900.0
+
+
+def _ensure_iptv_sources():
+    srcs = STATE.get("iptv_sources")
+    if not isinstance(srcs, list) or len(srcs) == 0:
+        STATE["iptv_sources"] = [dict(x) for x in DEFAULT_IPTV_SOURCES]
+    return STATE["iptv_sources"]
+
+
+_IPTV_DNS_CACHE = {}
+
+def _iptv_is_safe_url(raw_url: str) -> bool:
+    ck = None
+    now = time.time()
+    try:
+        u = _iptv_urlparse.urlparse((raw_url or "").strip())
+        if u.scheme not in ("http", "https") or not u.hostname:
+            return False
+        host = u.hostname.strip().lower()
+        if host in ("localhost", "ip6-localhost", "metadata.google.internal") or host.endswith(".local"):
+            return False
+        port = u.port or (443 if u.scheme == "https" else 80)
+        ck = (host, port)
+        ent = _IPTV_DNS_CACHE.get(ck)
+        if ent and now < ent[1]:
+            return ent[0]
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        ok = bool(infos)
+        for info in infos:
+            ip = ipaddress.ip_address(info[4][0])
+            if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+                ip = ip.ipv4_mapped
+            if not ip.is_global:
+                ok = False
+                break
+        if len(_IPTV_DNS_CACHE) > 2000:
+            _IPTV_DNS_CACHE.clear()
+        _IPTV_DNS_CACHE[ck] = (ok, now + (650.0 if ok else 60.0))
+        return ok
+    except Exception:
+        if ck is not None:
+            if len(_IPTV_DNS_CACHE) > 2000:
+                _IPTV_DNS_CACHE.clear()
+            _IPTV_DNS_CACHE[ck] = (False, now + 60.0)
+        return False
+
+async def _iptv_is_safe_url_async(raw_url: str) -> bool:
+    return await asyncio.get_running_loop().run_in_executor(None, _iptv_is_safe_url, raw_url)
+
+async def _iptv_safe_get(sess: ClientSession, url: str, headers=None, max_hops: int = 4):
+    cur = (url or "").strip()
+    for _ in range(max_hops + 1):
+        if not cur or not await _iptv_is_safe_url_async(cur):
+            raise ValueError("Blocked unsafe IPTV URL")
+        resp = await sess.get(cur, headers=headers, allow_redirects=False)
+        if resp.status in (301, 302, 303, 307, 308):
+            loc = (resp.headers.get("Location") or "").strip()
+            resp.release()
+            if not loc:
+                raise ValueError("Empty redirect")
+            cur = _iptv_urlparse.urljoin(cur, loc)
+            continue
+        return resp, cur
+    raise ValueError("Too many redirects")
+
+async def _iptv_read_text_limited(resp, max_bytes: int) -> str:
+    buf = bytearray()
+    async for chunk in resp.content.iter_chunked(65536):
+        if not chunk:
+            break
+        remaining = max_bytes - len(buf)
+        if remaining <= 0:
+            break
+        buf.extend(chunk[:remaining])
+        if len(buf) >= max_bytes:
+            break
+    return buf.decode("utf-8", errors="ignore")
+
+
+def _parse_m3u_text(text: str, source_name: str):
+    channels = []
+    cur = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("#EXTINF"):
+            name = line.split(",", 1)[1].strip() if "," in line else "Kenh TV"
+            logo_m = re.search(r'tvg-logo="([^"]*)"', line)
+            grp_m = re.search(r'group-title="([^"]*)"', line)
+            cur = {
+                "name": name or "Kenh TV",
+                "logo": logo_m.group(1).strip() if logo_m else "",
+                "group": (grp_m.group(1).strip() if grp_m else "") or source_name or "Khac",
+                "source": source_name,
+                "ua": "",
+                "referer": "",
+            }
+        elif line.startswith("#EXTVLCOPT:") and cur is not None:
+            opt = line[len("#EXTVLCOPT:"):].strip()
+            low = opt.lower()
+            if low.startswith("http-user-agent="):
+                cur["ua"] = opt.split("=", 1)[1].strip()
+            elif low.startswith("http-referrer=") or low.startswith("http-referer="):
+                cur["referer"] = opt.split("=", 1)[1].strip()
+        elif not line.startswith("#") and (line.startswith("http://") or line.startswith("https://")):
+            if cur is None:
+                cur = {"name": "Kenh TV", "logo": "", "group": source_name or "Khac", "source": source_name, "ua": "", "referer": ""}
+            cur["url"] = line
+            channels.append(cur)
+            cur = None
+    return channels
+
+
+_IPTV_SRC_CACHE = {}   # sid -> {"ts": float, "url": str, "channels": list}
+_IPTV_HEALTH = {}      # stream_url -> {"status": "ok"|"dead", "code": int, "ms": int, "ts": float}
+_IPTV_HEALTH_TTL = 1800.0
+
+
+def _norm_ch_key(name: str) -> str:
+    s = (name or "").lower()
+    s = re.sub(r"\([^)]*\)", " ", s)
+    s = re.sub(r"\[[^\]]*\]", " ", s)
+    s = re.sub(r"\b(fhd|uhd|hd|sd|4k|1080p|720p|576p|480p|backup|link\s*\d+)\b", " ", s)
+    s = re.sub(r"[^a-z0-9\u00c0-\u1ef9]+", " ", s).strip()
+    return s or (name or "").strip().lower()
+
+
+async def _fetch_single_source_channels(src_obj: dict, force: bool = False):
+    sid = src_obj.get("id") or ""
+    u = (src_obj.get("url") or "").strip()
+    sname = src_obj.get("name") or "IPTV"
+    now = time.time()
+    cached = _IPTV_SRC_CACHE.get(sid)
+    if not force and cached and cached.get("url") == u and (now - cached.get("ts", 0)) < _IPTV_CACHE_TTL:
+        return cached["channels"]
+    if not u or not await _iptv_is_safe_url_async(u):
+        return []
+    chs = []
+    timeout = ClientTimeout(total=15)
+    try:
+        async with ClientSession(timeout=timeout) as sess:
+            resp, _ = await _iptv_safe_get(sess, u, headers={"User-Agent": "TBV-Media/2.6"}, max_hops=4)
+            async with resp:
+                if resp.status == 200:
+                    txt = await _iptv_read_text_limited(resp, 15 * 1024 * 1024)
+                    for ch in _parse_m3u_text(txt, sname):
+                        ch["source_id"] = sid
+                        chs.append(ch)
+    except Exception as e:
+        print(f"[IPTV] Fetch error {u}: {e}")
+    if chs or not (cached and cached.get("channels")):
+        _IPTV_SRC_CACHE[sid] = {"ts": now if chs else (now - _IPTV_CACHE_TTL + 60.0), "url": u, "channels": chs}
+        return chs
+    return cached["channels"]
+
+
+async def _fetch_iptv_channels(force: bool = False):
+    srcs = [s for s in _ensure_iptv_sources() if s.get("enabled", True) and s.get("url")]
+    now_ck = time.time()
+    src_sig = "|".join(f"{s.get('id','')}:{s.get('url','')}" for s in srcs)
+    if (not force and _IPTV_CACHE.get("key") == src_sig
+            and (now_ck - _IPTV_CACHE.get("ts", 0.0)) < 30.0
+            and _IPTV_CACHE.get("channels")):
+        return _IPTV_CACHE["channels"]
+    merged = []
+    by_key = {}
+    now = time.time()
+    for s in srcs:
+        chs = await _fetch_single_source_channels(s, force=force)
+        for ch in chs:
+            k = _norm_ch_key(ch.get("name") or "")
+            h = _IPTV_HEALTH.get(ch["url"])
+            h_valid = h if (h and (now - h.get("ts", 0)) < _IPTV_HEALTH_TTL) else None
+            st_obj = {
+                "url": ch["url"],
+                "ua": ch.get("ua") or "",
+                "referer": ch.get("referer") or "",
+                "source": ch.get("source") or s.get("name") or "IPTV",
+                "source_id": ch.get("source_id") or s.get("id") or "",
+                "status": h_valid["status"] if h_valid else "unknown",
+                "code": h_valid["code"] if h_valid else 0,
+                "ms": h_valid["ms"] if h_valid else 0,
+            }
+            if k in by_key:
+                entry = by_key[k]
+                if not any(x["url"] == st_obj["url"] for x in entry["streams"]):
+                    entry["streams"].append(st_obj)
+                if not entry.get("logo") and ch.get("logo"):
+                    entry["logo"] = ch["logo"]
+            else:
+                entry = dict(ch)
+                entry["streams"] = [st_obj]
+                by_key[k] = entry
+                merged.append(entry)
+    for entry in merged:
+        sts = entry["streams"]
+        # Prioritize known-ok over unknown over dead while keeping source order inside each tier
+        sts.sort(key=lambda x: 0 if x["status"] == "ok" else (1 if x["status"] == "unknown" else 2))
+        entry["url"] = sts[0]["url"]
+        entry["ua"] = sts[0]["ua"]
+        entry["referer"] = sts[0]["referer"]
+        total_st = len(sts)
+        alive_st = sum(1 for x in sts if x["status"] == "ok")
+        dead_st = sum(1 for x in sts if x["status"] == "dead")
+        entry["stream_count"] = total_st
+        entry["alive_count"] = alive_st
+        entry["dead_count"] = dead_st
+        entry["all_dead"] = (total_st > 0 and dead_st == total_st)
+    _IPTV_CACHE["ts"] = time.time()
+    _IPTV_CACHE["key"] = src_sig
+    _IPTV_CACHE["channels"] = merged
+    return merged
+
+
+async def _probe_stream_url(sess: ClientSession, ch: dict, sem: asyncio.Semaphore):
+    u = (ch.get("url") or "").strip()
+    if not u or not await _iptv_is_safe_url_async(u):
+        res = {"status": "dead", "code": 400, "ms": 0, "ts": time.time()}
+        _IPTV_HEALTH[u] = res
+        return res
+    headers = {"User-Agent": ch.get("ua") or "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36"}
+    if ch.get("referer"):
+        headers["Referer"] = ch["referer"]
+    t0 = time.time()
+    async with sem:
+        try:
+            resp, _ = await _iptv_safe_get(sess, u, headers=headers, max_hops=3)
+            async with resp:
+                ms = int((time.time() - t0) * 1000)
+                ok = 200 <= resp.status < 400
+                if ok:
+                    try:
+                        await resp.content.read(256)
+                    except Exception:
+                        pass
+                res = {"status": "ok" if ok else "dead", "code": resp.status, "ms": ms, "ts": time.time()}
+        except Exception:
+            ms = int((time.time() - t0) * 1000)
+            res = {"status": "dead", "code": 0, "ms": ms, "ts": time.time()}
+    _IPTV_HEALTH[u] = res
+    return res
+
+
+def _build_source_channel_report(chs: list):
+    now = time.time()
+    alive = dead = unknown = 0
+    rows = []
+    for c in chs:
+        h = _IPTV_HEALTH.get(c["url"])
+        hv = h if (h and (now - h.get("ts", 0)) < _IPTV_HEALTH_TTL) else None
+        st = hv["status"] if hv else "unknown"
+        if st == "ok":
+            alive += 1
+        elif st == "dead":
+            dead += 1
+        else:
+            unknown += 1
+        rows.append({
+            "name": c.get("name") or "Kenh TV",
+            "group": c.get("group") or "",
+            "url": c["url"],
+            "status": st,
+            "code": hv["code"] if hv else 0,
+            "ms": hv["ms"] if hv else 0,
+        })
+    return {"total": len(rows), "alive": alive, "dead": dead, "unknown": unknown, "channels": rows}
+
+
+async def handle_iptv_sources_manage(request):
+    is_admin, _ = get_req_auth(request)
+    if not is_admin:
+        return web.json_response({"success": False, "message": "Chi Admin moi duoc quan ly nguon IPTV!"}, status=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if not isinstance(body, dict):
+        return web.json_response({"success": False, "message": "Du lieu JSON khong hop le"}, status=400)
+    sid = (body.get("id") or "").strip()
+    action = (body.get("action") or "").strip()
+    srcs = _ensure_iptv_sources()
+    idx = next((i for i, s in enumerate(srcs) if s.get("id") == sid), -1)
+    if idx < 0:
+        return web.json_response({"success": False, "message": "Khong tim thay nguon"}, status=404)
+    if action == "toggle":
+        srcs[idx]["enabled"] = not bool(srcs[idx].get("enabled", True))
+    elif action == "move":
+        d = body.get("dir")
+        if d == "up" and idx > 0:
+            srcs[idx - 1], srcs[idx] = srcs[idx], srcs[idx - 1]
+        elif d == "down" and idx < len(srcs) - 1:
+            srcs[idx + 1], srcs[idx] = srcs[idx], srcs[idx + 1]
+    else:
+        return web.json_response({"success": False, "message": "Action khong hop le"}, status=400)
+    save_state()
+    _IPTV_CACHE["ts"] = 0.0
+    _iptv_trigger_bg_scan(force_playlist=True)
+    return web.json_response({"success": True, "sources": srcs})
+
+
+async def handle_iptv_source_channels(request):
+    is_admin, _ = get_req_auth(request)
+    if not is_admin:
+        return web.json_response({"success": False, "message": "Chi Admin moi duoc xem danh sach kenh nguon!"}, status=403)
+    sid = (request.query.get("id") or "").strip()
+    src_obj = next((s for s in _ensure_iptv_sources() if s.get("id") == sid), None)
+    if not src_obj:
+        return web.json_response({"success": False, "message": "Khong tim thay nguon"}, status=404)
+    chs = await _fetch_single_source_channels(src_obj, force=False)
+    rep = _build_source_channel_report(chs)
+    return web.json_response({"success": True, "source_id": sid, **rep})
+
+
+async def handle_iptv_check_source(request):
+    is_admin, _ = get_req_auth(request)
+    if not is_admin:
+        return web.json_response({"success": False, "message": "Chi Admin moi duoc kiem tra nguon IPTV!"}, status=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if not isinstance(body, dict):
+        return web.json_response({"success": False, "message": "Du lieu JSON khong hop le"}, status=400)
+    sid = (body.get("id") or "").strip()
+    src_obj = next((s for s in _ensure_iptv_sources() if s.get("id") == sid), None)
+    if not src_obj:
+        return web.json_response({"success": False, "message": "Khong tim thay nguon"}, status=404)
+    chs = await _fetch_single_source_channels(src_obj, force=True)
+    sem = asyncio.Semaphore(12)
+    timeout = ClientTimeout(total=6, sock_connect=4, sock_read=4)
+    async with ClientSession(timeout=timeout) as sess:
+        await asyncio.gather(*(_probe_stream_url(sess, c, sem) for c in chs[:180]))
+    rep = _build_source_channel_report(chs)
+    return web.json_response({"success": True, "source_id": sid, **rep})
+
+
+_IPTV_BG_LOCK = asyncio.Lock()
+_IPTV_BG_TASK = None
+_IPTV_BG_INTERVAL = 600.0
+
+async def _iptv_scan_all_enabled(force_playlist: bool = False):
+    if _IPTV_BG_LOCK.locked():
+        return
+    async with _IPTV_BG_LOCK:
+        try:
+            sources = [s for s in _ensure_iptv_sources() if s.get("enabled", True)]
+            if not sources:
+                return
+            seen = {}
+            for s in sources:
+                try:
+                    chs = await _fetch_single_source_channels(s, force=force_playlist)
+                    for c in chs[:220]:
+                        u = (c.get("url") or "").strip()
+                        if u and u not in seen:
+                            seen[u] = c
+                except Exception:
+                    continue
+            uniq = list(seen.values())
+            if not uniq:
+                return
+            sem = asyncio.Semaphore(10)
+            timeout = ClientTimeout(total=6, sock_connect=4, sock_read=4)
+            async with ClientSession(timeout=timeout) as sess:
+                await asyncio.gather(*(_probe_stream_url(sess, c, sem) for c in uniq), return_exceptions=True)
+            ok_n = sum(1 for u in seen if (_IPTV_HEALTH.get(u) or {}).get("status") == "ok")
+            dead_n = sum(1 for u in seen if (_IPTV_HEALTH.get(u) or {}).get("status") == "dead")
+            _IPTV_CACHE["ts"] = 0.0
+            print(f"[IPTV-AUTO] Scanned {len(uniq)} streams (ok={ok_n}, dead={dead_n})", flush=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            print(f"[IPTV-AUTO] Scan error: {e}", flush=True)
+
+def _iptv_trigger_bg_scan(force_playlist: bool = True):
+    try:
+        loop = asyncio.get_running_loop()
+        loop.create_task(_iptv_scan_all_enabled(force_playlist=force_playlist))
+    except Exception:
+        pass
+
+async def _iptv_health_daemon():
+    try:
+        print("[IPTV-AUTO] Daemon started", flush=True)
+        await asyncio.sleep(12)
+        while True:
+            await _iptv_scan_all_enabled(force_playlist=False)
+            await asyncio.sleep(_IPTV_BG_INTERVAL)
+    except asyncio.CancelledError:
+        return
+
+async def on_startup_iptv(app_obj):
+    global _IPTV_BG_TASK
+    _IPTV_BG_TASK = asyncio.create_task(_iptv_health_daemon())
+
+async def on_cleanup_iptv(app_obj):
+    global _IPTV_BG_TASK
+    if _IPTV_BG_TASK and not _IPTV_BG_TASK.done():
+        _IPTV_BG_TASK.cancel()
+        try:
+            await _IPTV_BG_TASK
+        except asyncio.CancelledError:
+            pass
+
+_IPTV_REPORT_RL = {}
+_IPTV_REPORT_URL_RL = {}
+
+async def handle_iptv_report_status(request):
+    now = time.time()
+    ip = request.remote or "local"
+    if ip == "10.0.1.12":
+        ip = (request.headers.get("X-Real-IP") or ip).strip()
+    if len(_IPTV_REPORT_RL) > 2000:
+        _IPTV_REPORT_RL.clear()
+    hits = [t for t in _IPTV_REPORT_RL.get(ip, []) if now - t < 60.0]
+    if len(hits) >= 30:
+        return web.json_response({"success": False, "message": "Rate limit"}, status=429)
+    hits.append(now)
+    _IPTV_REPORT_RL[ip] = hits
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"success": False}, status=400)
+    if not isinstance(body, dict):
+        return web.json_response({"success": False}, status=400)
+    url = (body.get("url") or "").strip()
+    st = (body.get("status") or "").strip().lower()
+    if not url or st not in ("ok", "dead"):
+        return web.json_response({"success": False}, status=400)
+    known = False
+    for cached in _IPTV_SRC_CACHE.values():
+        if any((c.get("url") or "").strip() == url for c in (cached.get("channels") or [])):
+            known = True
+            break
+    if not known:
+        return web.json_response({"success": False}, status=404)
+    uk = (ip, url)
+    if now - _IPTV_REPORT_URL_RL.get(uk, 0.0) < 30.0:
+        return web.json_response({"success": True, "skipped": True})
+    if len(_IPTV_REPORT_URL_RL) > 5000:
+        _IPTV_REPORT_URL_RL.clear()
+    _IPTV_REPORT_URL_RL[uk] = now
+    prev_h = _IPTV_HEALTH.get(url)
+    if st == "dead" and prev_h and prev_h.get("status") == "ok" and prev_h.get("code") in range(200, 400) and (now - prev_h.get("ts", 0)) < 180.0:
+        return web.json_response({"success": True, "skipped": True})
+    _IPTV_HEALTH[url] = {
+        "status": st,
+        "code": 200 if st == "ok" else 0,
+        "ms": 0,
+        "ts": now if st == "ok" else (now - _IPTV_HEALTH_TTL + 180.0),
+    }
+    _IPTV_CACHE["ts"] = 0.0
+    return web.json_response({"success": True})
+
+async def handle_iptv_sources_get(request):
+    is_admin, _ = get_req_auth(request)
+    if not is_admin:
+        return web.json_response({"success": False, "message": "Chi Admin moi duoc xem nguon IPTV!"}, status=403)
+    srcs = _ensure_iptv_sources()
+    reports = {}
+    for s in srcs:
+        sid = s.get("id")
+        cached = _IPTV_SRC_CACHE.get(sid) or {}
+        chs = cached.get("channels") or []
+        if chs:
+            rep = _build_source_channel_report(chs)
+            reports[sid] = {
+                "alive": rep.get("alive", 0),
+                "dead": rep.get("dead", 0),
+                "total": rep.get("total", len(chs)),
+                "unknown": rep.get("unknown", 0),
+            }
+    return web.json_response({"success": True, "sources": srcs, "reports": reports})
+
+
+async def handle_iptv_sources_post(request):
+    is_admin, _ = get_req_auth(request)
+    if not is_admin:
+        return web.json_response({"success": False, "message": "Chi Admin moi duoc them nguon IPTV!"}, status=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if not isinstance(body, dict):
+        return web.json_response({"success": False, "message": "Du lieu JSON khong hop le!"}, status=400)
+    name = (body.get("name") or "").strip() or "Nguon IPTV"
+    url = (body.get("url") or "").strip()
+    if not url or not await _iptv_is_safe_url_async(url):
+        return web.json_response({"success": False, "message": "URL M3U khong hop le hoac bi chan bao mat!"}, status=400)
+    srcs = _ensure_iptv_sources()
+    def _norm_m3u_url(u: str) -> str:
+        return (u or "").strip().rstrip("/").lower()
+    dup_src = next((s for s in srcs if _norm_m3u_url(s.get("url")) == _norm_m3u_url(url)), None)
+    if dup_src:
+        dname = dup_src.get("name") or "Nguon da co"
+        return web.json_response({"success": False, "message": f"Link M3U nay da ton tai trong nguon \"{dname}\"!"}, status=400)
+    sid = f"iptv_{int(time.time() * 1000)}"
+    srcs.append({"id": sid, "name": name, "url": url, "enabled": True})
+    save_state()
+    _IPTV_CACHE["ts"] = 0.0
+    _iptv_trigger_bg_scan(force_playlist=True)
+    return web.json_response({"success": True, "sources": srcs})
+
+
+async def handle_iptv_sources_delete(request):
+    is_admin, _ = get_req_auth(request)
+    if not is_admin:
+        return web.json_response({"success": False, "message": "Chi Admin moi duoc xoa nguon IPTV!"}, status=403)
+    sid = request.query.get("id", "").strip()
+    if not sid:
+        try:
+            body = await request.json()
+            sid = (body.get("id") or "").strip()
+        except Exception:
+            pass
+    srcs = _ensure_iptv_sources()
+    new_srcs = [s for s in srcs if s.get("id") != sid]
+    STATE["iptv_sources"] = new_srcs
+    _IPTV_SRC_CACHE.pop(sid, None)
+    save_state()
+    _IPTV_CACHE["ts"] = 0.0
+    return web.json_response({"success": True, "sources": new_srcs})
+
+
+
+def _ensure_iptv_meta(bucket):
+    m = bucket.get("iptv_meta")
+    if not isinstance(m, dict):
+        m = {}
+    if not isinstance(m.get("custom_groups"), list):
+        m["custom_groups"] = []
+    if not isinstance(m.get("deleted_groups"), list):
+        m["deleted_groups"] = []
+    if not isinstance(m.get("channel_order"), list):
+        m["channel_order"] = []
+    if not isinstance(m.get("group_renames"), dict):
+        m["group_renames"] = {}
+    if not isinstance(m.get("channel_overrides"), dict):
+        m["channel_overrides"] = {}
+    bucket["iptv_meta"] = m
+    return m
+
+
+async def handle_iptv_channels(request):
+    is_admin, user_key = get_req_auth(request)
+    bucket = get_user_bucket(is_admin, user_key)
+    tv_view_mode = bucket.get("tv_view_mode", "grid")
+    if tv_view_mode not in ("grid", "list"):
+        tv_view_mode = "grid"
+    force = request.query.get("refresh") == "1"
+    raw_channels = await _fetch_iptv_channels(force=force)
+    meta = _ensure_iptv_meta(bucket)
+    renames = meta["group_renames"]
+    overrides = meta["channel_overrides"]
+    deleted = set(meta["deleted_groups"])
+    custom_groups = [g for g in meta["custom_groups"] if isinstance(g, str) and g.strip()]
+    out = []
+    for c in raw_channels:
+        orig_name = c.get("name") or "Kenh TV"
+        orig_group = c.get("group") or ""
+        ov = overrides.get(c.get("url", "")) or {}
+        eff_name = (ov.get("name") or "").strip() or orig_name
+        if "group" in ov:
+            eff_group = (ov.get("group") or "").strip()
+        else:
+            if orig_group in deleted:
+                eff_group = ""
+            else:
+                mapped = (renames.get(orig_group) or "").strip() or orig_group
+                eff_group = "" if mapped in deleted else mapped
+        nc = dict(c)
+        nc["orig_name"] = orig_name
+        nc["orig_group"] = orig_group
+        nc["name"] = eff_name
+        nc["group"] = eff_group
+        out.append(nc)
+    ch_order = meta.get("channel_order") or []
+    if ch_order:
+        ord_map = {u: i for i, u in enumerate(ch_order)}
+        out.sort(key=lambda c: ord_map.get(c.get("url") or "", 10**9))
+    non_empty_groups = {c["group"] for c in out if c["group"]}
+    other_groups = sorted(non_empty_groups - set(custom_groups))
+    groups = custom_groups + other_groups
+    resp_obj = {
+        "success": True,
+        "channels": out,
+        "groups": groups,
+        "meta": meta,
+        "tv_view_mode": tv_view_mode,
+    }
+    want_gz = "gzip" in (request.headers.get("Accept-Encoding") or "").lower()
+    def _encode_resp():
+        raw = json.dumps(resp_obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if want_gz:
+            import gzip as _gz
+            return _gz.compress(raw, compresslevel=4)
+        return raw
+    body = await asyncio.to_thread(_encode_resp)
+    hdrs = {"Content-Encoding": "gzip", "Vary": "Accept-Encoding"} if want_gz else {}
+    return web.Response(body=body, content_type="application/json", charset="utf-8", headers=hdrs)
+
+
+async def handle_iptv_prefs_post(request):
+    is_admin, user_key = get_req_auth(request)
+    bucket = get_user_bucket(is_admin, user_key)
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if not isinstance(body, dict):
+        return web.json_response({"success": False, "message": "Du lieu JSON khong hop le"}, status=400)
+    vm = (body.get("tv_view_mode") or "").strip()
+    if vm in ("grid", "list"):
+        bucket["tv_view_mode"] = vm
+        save_state()
+    return web.json_response({"success": True, "tv_view_mode": bucket.get("tv_view_mode", "grid")})
+
+
+async def handle_iptv_meta_post(request):
+    is_admin, user_key = get_req_auth(request)
+    bucket = get_user_bucket(is_admin, user_key)
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if not isinstance(body, dict):
+        return web.json_response({"success": False, "message": "Du lieu JSON khong hop le"}, status=400)
+    action = (body.get("action") or "").strip()
+    meta = _ensure_iptv_meta(bucket)
+    if action == "create_group":
+        name = (body.get("name") or "").strip()[:60]
+        if not name:
+            return web.json_response({"success": False, "message": "Ten nhom khong duoc trong"}, status=400)
+        if name in meta["deleted_groups"]:
+            meta["deleted_groups"] = [g for g in meta["deleted_groups"] if g != name]
+        if name not in meta["custom_groups"]:
+            meta["custom_groups"].append(name)
+    elif action == "delete_group":
+        name = (body.get("name") or "").strip()
+        if not name:
+            return web.json_response({"success": False, "message": "Thieu ten nhom"}, status=400)
+        meta["custom_groups"] = [g for g in meta["custom_groups"] if g != name]
+        matched_origs = [k for k, v in list(meta["group_renames"].items()) if v == name]
+        for k in matched_origs:
+            meta["group_renames"].pop(k, None)
+            if k not in meta["deleted_groups"]:
+                meta["deleted_groups"].append(k)
+        if name not in meta["deleted_groups"]:
+            meta["deleted_groups"].append(name)
+        for u, ov in list(meta["channel_overrides"].items()):
+            if isinstance(ov, dict) and ov.get("group") == name:
+                ov["group"] = ""
+    elif action == "restore_groups":
+        meta["deleted_groups"] = []
+    elif action == "reset_all":
+        bucket["iptv_meta"] = {
+            "custom_groups": [],
+            "deleted_groups": [],
+            "group_renames": {},
+            "channel_overrides": {}, "channel_order": [],
+        }
+        meta = bucket["iptv_meta"]
+    elif action == "rename_group":
+        cur_name = (body.get("orig") or "").strip()
+        new_name = (body.get("new_name") or "").strip()[:60]
+        if not cur_name:
+            return web.json_response({"success": False, "message": "Thieu ten nhom"}, status=400)
+        if cur_name in meta["custom_groups"]:
+            if new_name:
+                meta["custom_groups"] = [new_name if g == cur_name else g for g in meta["custom_groups"]]
+                for u, ov in list(meta["channel_overrides"].items()):
+                    if isinstance(ov, dict) and ov.get("group") == cur_name:
+                        ov["group"] = new_name
+        else:
+            mapped_origs = [k for k, v in list(meta["group_renames"].items()) if v == cur_name]
+            targets = mapped_origs if mapped_origs else [cur_name]
+            for k in targets:
+                if new_name:
+                    meta["group_renames"][k] = new_name
+                else:
+                    meta["group_renames"].pop(k, None)
+            if new_name:
+                for u, ov in list(meta["channel_overrides"].items()):
+                    if isinstance(ov, dict) and ov.get("group") == cur_name:
+                        ov["group"] = new_name
+    elif action == "edit_channel":
+        url = (body.get("url") or "").strip()
+        name = (body.get("name") or "").strip()[:120]
+        if not url:
+            return web.json_response({"success": False, "message": "Thieu URL kenh"}, status=400)
+        ov = dict(meta["channel_overrides"].get(url) or {})
+        if name:
+            ov["name"] = name
+        else:
+            ov.pop("name", None)
+        if "group" in body:
+            ov["group"] = (body.get("group") or "").strip()[:60]
+        if ov:
+            meta["channel_overrides"][url] = ov
+        else:
+            meta["channel_overrides"].pop(url, None)
+    elif action == "reset_channel":
+        url = (body.get("url") or "").strip()
+        ov = meta["channel_overrides"].get(url)
+        if isinstance(ov, dict):
+            ov.pop("name", None)
+            if not ov:
+                meta["channel_overrides"].pop(url, None)
+    elif action == "reorder_channels":
+        order = body.get("order")
+        if not isinstance(order, list):
+            return web.json_response({"success": False, "message": "Danh sach sap xep khong hop le"}, status=400)
+        cleaned = []
+        seen_o = set()
+        for u in order[:600]:
+            su = str(u or "").strip()
+            if su and su not in seen_o:
+                seen_o.add(su)
+                cleaned.append(su)
+        meta["channel_order"] = cleaned
+    else:
+        return web.json_response({"success": False, "message": "Action khong hop le"}, status=400)
+    save_state()
+    return web.json_response({"success": True, "meta": meta})
+
+async def handle_iptv_proxy(request):
+    raw_url = (request.query.get("url") or "").strip()
+    if not raw_url or not await _iptv_is_safe_url_async(raw_url):
+        return web.Response(status=400, text="Invalid or blocked IPTV URL")
+    ua = (request.query.get("ua") or "").strip() or "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36"
+    ref = (request.query.get("ref") or "").strip()
+    headers = {"User-Agent": ua}
+    if ref:
+        headers["Referer"] = ref
+    timeout = ClientTimeout(total=None, sock_connect=10, sock_read=25)
+    try:
+        async with ClientSession(timeout=timeout) as sess:
+            up, final_url = await _iptv_safe_get(sess, raw_url, headers=headers, max_hops=4)
+            async with up:
+                if up.status >= 400:
+                    return web.Response(status=up.status, text=f"Upstream error {up.status}")
+                ctype = (up.headers.get("Content-Type") or "").lower()
+                is_m3u8 = ("mpegurl" in ctype) or final_url.split("?", 1)[0].lower().endswith((".m3u8", ".m3u"))
+                if is_m3u8:
+                    text = await _iptv_read_text_limited(up, 2 * 1024 * 1024)
+                    out_lines = []
+                    extra_q = ""
+                    if request.query.get("ua"):
+                        extra_q += "&ua=" + _iptv_urlparse.quote(request.query.get("ua"), safe="")
+                    if ref:
+                        extra_q += "&ref=" + _iptv_urlparse.quote(ref, safe="")
+                    for ln in text.splitlines():
+                        s = ln.strip()
+                        if not s:
+                            out_lines.append("")
+                            continue
+                        if s.startswith("#"):
+                            if 'URI="' in s:
+                                def _rw_uri(m):
+                                    abs_u = _iptv_urlparse.urljoin(final_url, m.group(1))
+                                    return 'URI="proxy?url=' + _iptv_urlparse.quote(abs_u, safe="") + extra_q + '"'
+                                s = re.sub(r'URI="([^"]+)"', _rw_uri, s)
+                            out_lines.append(s)
+                        else:
+                            abs_u = _iptv_urlparse.urljoin(final_url, s)
+                            out_lines.append("proxy?url=" + _iptv_urlparse.quote(abs_u, safe="") + extra_q)
+                    return web.Response(
+                        text="\n".join(out_lines),
+                        content_type="application/vnd.apple.mpegurl",
+                        headers={"Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"},
+                    )
+                resp = web.StreamResponse(
+                    status=200,
+                    headers={
+                        "Content-Type": up.headers.get("Content-Type") or "video/mp2t",
+                        "Cache-Control": "no-cache",
+                        "Access-Control-Allow-Origin": "*",
+                    },
+                )
+                await resp.prepare(request)
+                async for chunk in up.content.iter_chunked(65536):
+                    await resp.write(chunk)
+                await resp.write_eof()
+                return resp
+    except (ConnectionResetError, asyncio.CancelledError):
+        return web.Response(status=499)
+    except Exception as e:
+        return web.Response(status=502, text=f"IPTV proxy error: {e}")
+
 app.router.add_route("OPTIONS", "/cast-stream/{tok}/{fname}", handle_cast_stream_options)
+app.router.add_get("/api/iptv/sources", handle_iptv_sources_get)
+app.router.add_post("/api/iptv/sources", handle_iptv_sources_post)
+app.router.add_delete("/api/iptv/sources", handle_iptv_sources_delete)
+app.router.add_post("/api/iptv/sources/manage", handle_iptv_sources_manage)
+app.router.add_get("/api/iptv/source_channels", handle_iptv_source_channels)
+app.router.add_post("/api/iptv/check", handle_iptv_check_source)
+app.router.add_post("/api/iptv/report_status", handle_iptv_report_status)
+app.router.add_get("/api/iptv/channels", handle_iptv_channels)
+app.router.add_post("/api/iptv/meta", handle_iptv_meta_post)
+app.router.add_post("/api/iptv/prefs", handle_iptv_prefs_post)
+app.router.add_get("/stream/iptv/proxy", handle_iptv_proxy)
+
 
 if __name__ == "__main__":
-    print(f"[TBV Media v2.5.2] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
+    print(f"[TBV Media v2.6.0] Mode={'HA_ADDON' if IS_HA_ADDON else 'STANDALONE'} Port={PORT} Data={DATA_DIR}", flush=True)
+    app.on_startup.append(on_startup_iptv)
+    app.on_cleanup.append(on_cleanup_iptv)
     web.run_app(app, host="0.0.0.0", port=PORT)

@@ -501,7 +501,91 @@
   
 #contentArea{flex:1 1 auto!important;min-height:0!important;overflow-y:auto!important;padding-bottom:16px!important;}
 .bnav{position:relative!important;bottom:auto!important;left:auto!important;right:auto!important;flex-shrink:0!important;padding:6px 2px max(8px,env(safe-area-inset-bottom,0px))!important;}
-</style>
+
+    /* === Compact Settings & TV/Radio UI === */
+    .s-group { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+    .s-row { padding: 10px 13px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 7px; }
+    .s-row:last-child { border-bottom: none; }
+    .s-row-inline { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .s-lbl { font-size: 13px; font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 6px; }
+    .seg-ctrl { display: inline-flex; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 2px; gap: 2px; }
+    .seg-btn { border: none; background: transparent; color: var(--muted); font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 8px; cursor: pointer; transition: all .15s; white-space: nowrap; }
+    .seg-btn.primary { background: var(--pink, #ff2d55); color: #fff; box-shadow: 0 2px 8px rgba(255,45,85,0.28); }
+    .sleep-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+    .sleep-btn { border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 12px; font-weight: 700; padding: 6px 4px; border-radius: 9px; cursor: pointer; text-align: center; transition: all .15s; }
+    .sleep-btn.active { background: var(--pink, #ff2d55); color: #fff; border-color: transparent; }
+    .sleep-btn.cancel { color: #fb7185; }
+    .s-sec-lbl { font-size: 11px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; color: var(--muted); padding: 4px 4px 0; }
+    .s-acc { border-radius: 12px !important; }
+    .s-acc summary { padding: 11px 13px !important; font-size: 13.5px !important; }
+    .s-acc-body { padding: 10px 13px 13px !important; gap: 8px !important; }
+    .s-group > .s-acc { border: none !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+    .tv-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .tv-tabs { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 3px; gap: 3px; }
+    .tv-tab-btn { border: none; background: transparent; color: var(--muted); font-size: 13px; font-weight: 800; padding: 7px 14px; border-radius: 9px; cursor: pointer; transition: all .15s; }
+    .tv-tab-btn.active { background: var(--pink, #ff2d55); color: #fff; box-shadow: 0 2px 10px rgba(255,45,85,0.3); }
+    .tv-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 8px; scrollbar-width: none; }
+    .tv-chips::-webkit-scrollbar { display: none; }
+    .tv-chip { flex: 0 0 auto; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 700; padding: 5px 11px; border-radius: 99px; cursor: pointer; }
+    .tv-chip.active { background: rgba(56,189,248,0.16); color: var(--cyan); border-color: rgba(56,189,248,0.45); }
+    .tv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+    .tv-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 9px 10px; display: flex; align-items: center; gap: 9px; cursor: pointer; transition: border-color .15s, transform .12s; }
+    .tv-card:hover { border-color: var(--cyan); transform: translateY(-1px); }
+    .tv-card.playing { border-color: #ff2d55; background: rgba(255,45,85,0.1); }
+    .tv-logo { width: 38px; height: 38px; border-radius: 9px; object-fit: contain; background: rgba(15,23,42,0.55); flex-shrink: 0; padding: 3px; }
+    .tv-logo-ph { width: 38px; height: 38px; border-radius: 9px; background: rgba(56,189,248,0.12); color: var(--cyan); display: flex; align-items: center; justify-content: center; font-size: 17px; flex-shrink: 0; }
+    .tv-close-btn { position: absolute; top: 8px; right: 8px; z-index: 6; border: none; background: rgba(15,23,42,0.75); color: #fff; width: 30px; height: 30px; border-radius: 50%; cursor: pointer; font-size: 14px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+    [data-theme="light"] .s-group { background: #fff; box-shadow: 0 2px 8px rgba(15,23,42,0.04); }
+    [data-theme="light"] .tv-logo { background: #f1f5f9; }
+
+  
+    /* === TV & Radio Unified Pro UI === */
+    .tv-ctrl-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+    .tv-grp-sel { flex: 1; min-width: 0; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 11px; padding: 8px 10px; font-size: 13px; font-weight: 700; outline: none; cursor: pointer; }
+    .tv-ic-btn { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 15px; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all .15s; }
+    .tv-ic-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+    .tv-ic-btn.active { background: var(--pink, #ff2d55); color: #fff; border-color: transparent; }
+    .tv-search-wrap { display: flex; align-items: center; gap: 6px; margin-bottom: 9px; }
+    .tv-mic-btn { flex: 0 0 auto; width: 38px; height: 36px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 16px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+    .tv-mic-btn.listening { background: #ef4444; color: #fff; border-color: #ef4444; animation: tvPulse 1s infinite; }
+    @keyframes tvPulse { 0%,100%{transform:scale(1);} 50%{transform:scale(1.07);} }
+    .tv-list { display: flex; flex-direction: column; gap: 6px; }
+    .tv-row { background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 8px 10px; display: flex; align-items: center; gap: 10px; cursor: pointer; transition: border-color .15s; }
+    .tv-row:hover { border-color: var(--cyan); }
+    .tv-row.playing { border-color: #ff2d55; background: rgba(255,45,85,0.1); }
+
+  
+    /* === Multi-Stream Failover & Admin Inspector === */
+    
+.tv-search-box { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+.tv-in-mic { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; border-radius: 50%; border: none; background: transparent; color: var(--muted, #94a3b8); display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: all .18s; z-index: 2; }
+.tv-in-mic:hover { color: var(--pink, #ff2d55); background: rgba(255,45,85,0.12); }
+.tv-in-mic.listening { color: #fff; background: #ef4444; box-shadow: 0 0 0 4px rgba(239,68,68,0.28); animation: tvMicPulse 1.1s infinite; }
+@keyframes tvMicPulse { 0%,100% { transform: translateY(-50%) scale(1); } 50% { transform: translateY(-50%) scale(1.12); } }
+.tv-s-inp { margin-top: 0 !important; width: 100%; padding: 8px 11px 8px 36px !important; font-size: 13px !important; }
+.tv-st-sel { flex: 0 0 auto; height: 36px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--border, rgba(148,163,184,0.22)); background: var(--card, rgba(15,23,42,0.85)); color: var(--text, #e2e8f0); font-size: 12px; font-weight: 700; cursor: pointer; outline: none; }
+.tv-edit-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding: 6px 10px; border-radius: 10px; background: rgba(255,45,85,0.14); border: 1px solid rgba(255,45,85,0.42); font-size: 12px; font-weight: 700; color: var(--text, #f8fafc); }
+.tv-edit-done { border: none; background: var(--pink, #ff2d55); color: #fff; font-size: 12px; font-weight: 800; padding: 4px 12px; border-radius: 99px; cursor: pointer; }
+@keyframes tvJiggle { 0% { transform: rotate(-0.8deg); } 100% { transform: rotate(0.8deg); } }
+.tv-card.tv-editing, .tv-row.tv-editing { animation: tvJiggle 0.28s ease-in-out infinite alternate; border-style: dashed !important; border-color: rgba(255,45,85,0.6) !important; cursor: grab !important; touch-action: none !important; user-select: none !important; -webkit-user-select: none !important; pointer-events: auto !important; }
+.tv-card.tv-drop-target, .tv-row.tv-drop-target { outline: 2px solid var(--pink, #ff2d55) !important; outline-offset: 1px; transform: scale(1.03) !important; animation: none !important; }
+.tv-drag-ghost { position: fixed; z-index: 9999; pointer-events: none; opacity: 0.92; box-shadow: 0 12px 28px rgba(0,0,0,0.48); border-radius: 12px; transform: scale(1.04); }
+.tv-sticky-hdr { position: -webkit-sticky; position: sticky; top: 0; z-index: 25; background: var(--bg, #0b1120); padding: 4px 0 8px; margin-bottom: 6px; border-bottom: 1px solid rgba(148, 163, 184, 0.14); }
+.tv-st-bar { display: none !important; }
+    .tv-st-pill { border: 1px solid rgba(255,255,255,0.22); background: rgba(15,23,42,0.78); color: #e2e8f0; font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 99px; cursor: pointer; backdrop-filter: blur(4px); }
+    .tv-st-pill.active { background: var(--pink, #ff2d55); color: #fff; border-color: transparent; }
+    .tv-multi-tag { display: inline-block; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 99px; background: rgba(56,189,248,0.16); color: var(--cyan); margin-left: 5px; vertical-align: middle; }
+    .iptv-insp-box { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px; margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+    .iptv-insp-list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+    .iptv-insp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; padding: 5px 7px; border-radius: 7px; background: var(--surface); border: 1px solid var(--border); }
+
+  
+    /* === Channel Live/Dead Status & Lock === */
+    .tv-card.dead-locked, .tv-row.dead-locked { opacity: 0.42; filter: grayscale(0.65); pointer-events: none; cursor: not-allowed; border-color: rgba(251,113,133,0.35) !important; }
+    .tv-st-ok { display: inline-block; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 99px; background: rgba(74,222,128,0.16); color: #4ade80; margin-left: 5px; vertical-align: middle;  white-space: nowrap !important; flex-shrink: 0; line-height: 1.25; }
+    .tv-st-dead { display: inline-block; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 99px; background: rgba(251,113,133,0.18); color: #fb7185; margin-left: 5px; vertical-align: middle;  white-space: nowrap !important; flex-shrink: 0; line-height: 1.25; }
+
+  </style>
 <style id="tbvMediaMob">@media (max-width:460px){.vbody{padding:7px 7px 8px;}.vacts{gap:3px;}.abtn{padding:5px 2px;font-size:10.5px;min-width:0;overflow:hidden;}.abtn.icon{flex:0 0 26px;font-size:11px;}}</style>
 </head>
 <body>
@@ -556,6 +640,8 @@
       <audio id="browserAudio" controls playsinline webkit-playsinline preload="auto" x-webkit-airplay="allow" airplay="allow" style="display:none; width:100%; margin-top:4px;"></audio>
       </div>
       <div id="heroVideoWrap" style="display:none; width:100%; position:relative;">
+        <div id="tvStreamBar" class="tv-st-bar"></div>
+        <button class="tv-close-btn" title="Dong video" onclick="exitVideoMode(true)">✕</button>
         <video id="videoPlayer" controls playsinline webkit-playsinline x-webkit-airplay="allow" airplay="allow" preload="auto" style="width:100%; aspect-ratio:16/9; max-height:44vh; display:block; background:#000;"></video>
       </div>
     </div>
@@ -583,7 +669,7 @@
   <div class="bnav">
     <button class="active" id="nav-discover" onclick="switchTab('discover')"><span class="ic">🏠</span><span>YouTube</span></button>
     <button id="nav-nas" onclick="switchTab('nas')"><span class="ic">📂</span><span>NAS</span></button>
-    <button id="nav-radio" onclick="switchTab('radio')"><span class="ic">📻</span><span>Radio</span></button>
+    <button id="nav-radio" onclick="switchTab('radio')"><span class="ic">📺</span><span>TV &amp; Radio</span></button>
     <button id="nav-history" onclick="switchTab('history')"><span class="ic">🕒</span><span>Lịch sử</span></button>
     <button id="nav-library" onclick="switchTab('library')"><span class="ic">📚</span><span>Thư viện (<span id="qCount">0</span>)</span></button>
     <button id="nav-settings" onclick="switchTab('settings')"><span class="ic">⚙️</span><span>Cài đặt</span></button>
@@ -979,7 +1065,7 @@
       const pill = document.getElementById('eqStatusPill');
       if (pill) {
         const pName = EQ_PRESETS[eqState.preset]?.name || 'Tự chỉnh';
-        pill.textContent = eqState.enabled ? `ĐANG BẬT • ${pName}` : 'ĐANG TẮT (Nguyên bản)';
+        pill.textContent = eqState.enabled ? `ĐANG BẬT • ${pName}` : 'ĐANG TẮT';
         pill.className = 'sleep-pill' + (eqState.enabled ? ' active' : '');
       }
       document.querySelectorAll('.eq-chip').forEach(b => {
@@ -1087,9 +1173,9 @@
       return `
         <details class="s-acc" ${settingsAccOpen.eq ? 'open' : ''} ontoggle="settingsAccOpen.eq=this.open">
           <summary>
-            <span>🎛️ Bộ chỉnh âm thanh chuyên nghiệp (Equalizer 10 dải)</span>
+            <span>🎛️ Equalizer 10 dải</span>
             <span style="display:flex;align-items:center;gap:8px;">
-              <span id="eqStatusPill" class="sleep-pill ${eqState.enabled ? 'active' : ''}">${eqState.enabled ? 'ĐANG BẬT • ' + esc(pName) : 'ĐANG TẮT (Nguyên bản)'}</span>
+              <span id="eqStatusPill" class="sleep-pill ${eqState.enabled ? 'active' : ''}">${eqState.enabled ? 'ĐANG BẬT • ' + esc(pName) : 'ĐANG TẮT'}</span>
               <span class="chev">▼</span>
             </span>
           </summary>
@@ -1745,11 +1831,11 @@
         let curD = ''; const rows = [];
         for (const it of items) {
           if (historySelectedDate === 'all' && it.date_vn !== curD) { curD = it.date_vn; rows.push(`<div style="font-size:12.5px;font-weight:700;color:var(--muted);margin:12px 2px 6px;display:flex;justify-content:space-between;align-items:center;"><span>📅 ${esc(fmtDateVN(curD))}</span><button class="abtn" style="flex:0 0 auto;padding:2px 8px;font-size:11px;" onclick="deleteHistory('date',{date:'${esc(curD)}'})">Xóa ngày</button></div>`); }
-          const enc = encArg(JSON.stringify({ id: it.id, type: it.type, title: it.title, channel: it.channel, thumb: it.thumb, duration: it.duration, src: it.src }));
-          const bg = it.type === 'nas' ? '📂 NAS' : (it.type === 'radio' ? '📻 Radio' : '▶️ YouTube');
+          const enc = encArg(JSON.stringify({ id: it.id, type: it.type, title: it.title, channel: it.channel, thumb: it.thumb, duration: it.duration, src: it.src, url: it.url || '', ua: it.ua || '', referer: it.referer || '' }));
+          const bg = it.type === 'nas' ? '📂 NAS' : (it.type === 'radio' ? '📻 Radio' : (it.type === 'iptv' ? '📺 Tivi' : '▶️ YouTube'));
           const isVH = (it.type==='nas' && it.play_mode==='video');
-          const clickFn = isVH ? `playVideo('${enc}')` : `playItem('${enc}','now')`;
-          rows.push(`<div class="qrow" style="gap:10px;"><div style="cursor:pointer;display:flex;align-items:center;gap:10px;flex:1;min-width:0;" onclick="${clickFn}">${renderArtThumb(it.thumb, it.type==='radio'?'📻':(isVH?'🎬':'🎵'), 'rgba(255,45,85,0.14)')}<div class="qmeta"><div class="vtitle" style="-webkit-line-clamp:1;">${esc(it.title)}</div><div class="vsub">${esc(it.time_vn||'')} · ${bg}${it.channel?' · '+esc(it.channel):''}</div></div></div><div style="display:flex;gap:5px;flex-shrink:0;"><button class="abtn primary" style="flex:0 0 auto;padding:6px 9px;" onclick="${clickFn}" title="Phát lại">▶️</button>${(it.type==='youtube'||isVH)?`<button class="abtn" style="flex:0 0 auto;padding:6px 9px;" onclick="playVideo('${enc}')" title="Xem Video">🎬</button>`:''}<button class="abtn" style="flex:0 0 auto;padding:6px 8px;" onclick="deleteHistory('item',{id:decodeURIComponent('${encArg(it.id)}'),type:'${esc(it.type)}',date:'${esc(it.date_vn||'')}'})" title="Xóa">✕</button></div></div>`);
+          const clickFn = it.type === 'iptv' ? `playIptvFromHistory('${enc}')` : (isVH ? `playVideo('${enc}')` : `playItem('${enc}','now')`);
+          rows.push(`<div class="qrow" style="gap:10px;"><div style="cursor:pointer;display:flex;align-items:center;gap:10px;flex:1;min-width:0;" onclick="${clickFn}">${renderArtThumb(it.thumb, it.type==='iptv'?'📺':(it.type==='radio'?'📻':(isVH?'🎬':'🎵')), 'rgba(255,45,85,0.14)')}<div class="qmeta"><div class="vtitle" style="-webkit-line-clamp:1;">${esc(it.title)}</div><div class="vsub">${esc(it.time_vn||'')} · ${bg}${it.channel?' · '+esc(it.channel):''}</div></div></div><div style="display:flex;gap:5px;flex-shrink:0;"><button class="abtn primary" style="flex:0 0 auto;padding:6px 9px;" onclick="${clickFn}" title="${it.type==='iptv'?'Xem Tivi':'Phát lại'}">${it.type==='iptv'?'📺':'▶️'}</button>${(it.type==='youtube'||isVH)?`<button class="abtn" style="flex:0 0 auto;padding:6px 9px;" onclick="playVideo('${enc}')" title="Xem Video">🎬</button>`:''}<button class="abtn" style="flex:0 0 auto;padding:6px 8px;" onclick="deleteHistory('item',{id:decodeURIComponent('${encArg(it.id)}'),type:'${esc(it.type)}',date:'${esc(it.date_vn||'')}'})" title="Xóa">✕</button></div></div>`);
         }
         body = '<div class="qlist">' + rows.join('') + '</div>';
       }
@@ -1961,7 +2047,7 @@
 
     let favViewMode = (function(){ try { return localStorage.getItem('tbv_fav_view') || 'list'; } catch(_) { return 'list'; } })();
     let activeSleepMins = 0;
-    const settingsAccOpen = { nas: false, ha: false, dev: false, ytdlp: false };
+    const settingsAccOpen = { nas: false, ha: false, dev: false, ytdlp: false , iptv: false };
 
     function setFavViewMode(mode) {
       favViewMode = (mode === 'grid') ? 'grid' : 'list';
@@ -2107,7 +2193,122 @@
         }
         renderNasBody();
       } else if (activeTab === 'radio') {
-        box.innerHTML = `<div class="sec-head"><h2>📻 Đài phát thanh VOV</h2></div>` + renderList(radioStations, false);
+        if (!iptvLoaded && !iptvLoading) loadIptvChannels(false);
+        const grpCounts = {};
+        let ungroupedCount = 0;
+        for (const c of iptvChannels) {
+          const g = (c.group || '').trim();
+          if (!g) ungroupedCount++;
+          else grpCounts[g] = (grpCounts[g] || 0) + 1;
+        }
+        const grpOpts = [
+          `<option value="ALL" ${iptvGroup === 'ALL' ? 'selected' : ''}>📺 Tất cả kênh Tivi (${iptvChannels.length})</option>`,
+          `<option value="RADIO" ${iptvGroup === 'RADIO' ? 'selected' : ''}>📻 Đài phát thanh Radio (${radioStations.length})</option>`,
+          ...(ungroupedCount > 0 ? [`<option value="__NONE__" ${iptvGroup === '__NONE__' ? 'selected' : ''}>📂 Chưa phân nhóm (${ungroupedCount})</option>`] : []),
+          ...iptvGroups.map(g => `<option value="${esc(g)}" ${iptvGroup === g ? 'selected' : ''}>📁 ${esc(g)} (${grpCounts[g] || 0})</option>`)
+        ].join('');
+
+        const ctrlBar = `
+          <div class="tv-sticky-hdr">
+          <div class="tv-ctrl-bar">
+            <select id="tvGroupSel" class="tv-grp-sel" onchange="setIptvGroup(this.value)">${grpOpts}</select>
+            <button class="tv-ic-btn" title="${iptvViewMode === 'grid' ? 'Chuyển sang dạng Danh sách' : 'Chuyển sang dạng Lưới'}" onclick="toggleIptvViewMode()">${iptvViewMode === 'grid' ? '☰' : '⊞'}</button>
+            <button class="tv-ic-btn" title="Tùy chỉnh nhóm & tên kênh (theo tài khoản)" onclick="openTvManageModal()">⚙️</button>
+          </div>
+          <div class="tv-search-wrap">
+            <div class="tv-search-box">
+              <button type="button" class="tv-in-mic ${tvVoiceActive ? 'listening' : ''}" title="Tìm bằng giọng nói" onclick="startTvVoiceSearch()">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>
+              </button>
+              <input id="iptvSearchInp" class="s-inp tv-s-inp" value="${esc(iptvSearch)}" placeholder="Tìm kênh Tivi hoặc đài Radio..." oninput="onIptvSearch(this.value)">
+            </div>
+            ${iptvGroup !== 'RADIO' ? `<select id="tvStatusSel" class="tv-st-sel" title="Lọc trạng thái kênh" onchange="setIptvStatusFilter(this.value)">
+              <option value="all" ${(window.iptvStatusFilter || 'all') === 'all' ? 'selected' : ''}>Tất cả</option>
+              <option value="online" ${window.iptvStatusFilter === 'online' ? 'selected' : ''}>🟢 Online</option>
+              <option value="offline" ${window.iptvStatusFilter === 'offline' ? 'selected' : ''}>🔴 Offline</option>
+            </select>` : ''}
+          </div>
+          ${window.tvEditMode && iptvGroup !== 'RADIO' ? `<div class="tv-edit-bar">
+            <span>✋ Kéo thả kênh để đổi vị trí</span>
+            <button type="button" class="tv-edit-done" onclick="exitTvEditMode()">✅ Xong</button>
+          </div>` : ''}
+          </div>`;
+
+        const q = (iptvSearch || '').trim().toLowerCase();
+        if (iptvGroup === 'RADIO') {
+          const radList = radioStations.filter(r => !q || (r.title || '').toLowerCase().includes(q) || (r.channel || '').toLowerCase().includes(q));
+          if (iptvViewMode === 'grid') {
+            const radCards = radList.length ? `<div class="tv-grid">${radList.map(r => {
+              const enc = encArg(JSON.stringify(r));
+              return `<div class="tv-card" onclick="playItem('${enc}','now')">
+                <div class="tv-logo-ph">📻</div>
+                <div style="min-width:0;flex:1;">
+                  <div style="font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(r.title)}</div>
+                  <div style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(r.channel || 'VOV')}</div>
+                </div>
+              </div>`;
+            }).join('')}</div>` : '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px;">Không tìm thấy đài Radio phù hợp.</div>';
+            box.innerHTML = ctrlBar + radCards;
+          } else {
+            box.innerHTML = ctrlBar + renderList(radList, false);
+          }
+        } else {
+          const filtered = iptvChannels.filter(c => {
+            const cg = (c.group || '').trim();
+            if (iptvGroup === '__NONE__' && cg !== '') return false;
+            else if (iptvGroup !== 'ALL' && iptvGroup !== '__NONE__' && cg !== iptvGroup) return false;
+            if (window.iptvStatusFilter === 'online' && !(Number(c.alive_count || 0) > 0)) return false;
+            if (window.iptvStatusFilter === 'offline' && !c.all_dead) return false;
+            if (q && !(c.name || '').toLowerCase().includes(q) && !(c.orig_name || '').toLowerCase().includes(q) && !cg.toLowerCase().includes(q)) return false;
+            return true;
+          });
+          const slice = filtered.slice(0, 220);
+          window._iptvFilteredCache = slice;
+          let bodyHtml = '';
+          if (iptvLoading && !iptvChannels.length) {
+            bodyHtml = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px;">⏳ Đang tải danh sách kênh truyền hình...</div>';
+          } else if (!slice.length) {
+            bodyHtml = '<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px;">Không có kênh phù hợp trong nhóm này.</div>';
+          } else if (iptvViewMode === 'list') {
+            bodyHtml = `<div class="tv-list">${slice.map((c, idx) => {
+              const isDead = !!c.all_dead;
+              const isPl = !isDead && currentIptvUrl === c.url && isVideoMode;
+              const logoHtml = c.logo
+                ? `<img class="tv-logo" src="${esc(c.logo)}" loading="lazy" onerror="this.style.display='none'">`
+                : `<div class="tv-logo-ph">📺</div>`;
+              const grpSub = c.group ? `<div style="font-size:11.5px;color:var(--muted);">${esc(c.group)}</div>` : '';
+              const stTag = renderChHealthBadge(c);
+              return `<div class="tv-row ${isPl ? 'playing' : ''} ${isDead ? 'dead-locked' : ''} ${window.tvEditMode ? 'tv-editing' : ''}" data-tv-idx="${idx}" data-tv-url="${esc(c.url)}" ${isDead || window.tvEditMode ? '' : `onclick="playIptvChannel(${idx})"`}>
+                ${logoHtml}
+                <div style="min-width:0;flex:1;">
+                  <div style="font-size:13.5px;font-weight:700;line-height:1.25;">${esc(c.name)}${stTag}</div>
+                  ${grpSub}
+                </div>
+                ${isDead
+                  ? `<button class="abtn" disabled style="flex:0 0 auto;padding:6px 10px;font-size:12px;color:#fb7185;">🔴 Lỗi</button>`
+                  : `<button class="abtn primary" style="flex:0 0 auto;padding:6px 10px;font-size:12px;">📺 Xem</button>`}
+              </div>`;
+            }).join('')}</div>`;
+          } else {
+            bodyHtml = `<div class="tv-grid">${slice.map((c, idx) => {
+              const isDead = !!c.all_dead;
+              const isPl = !isDead && currentIptvUrl === c.url && isVideoMode;
+              const logoHtml = c.logo
+                ? `<img class="tv-logo" src="${esc(c.logo)}" loading="lazy" onerror="this.style.display='none'">`
+                : `<div class="tv-logo-ph">📺</div>`;
+              const grpSub = c.group ? `<div style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.group)}</div>` : '';
+              const stTag = renderChHealthBadge(c);
+              return `<div class="tv-card ${isPl ? 'playing' : ''} ${isDead ? 'dead-locked' : ''} ${window.tvEditMode ? 'tv-editing' : ''}" data-tv-idx="${idx}" data-tv-url="${esc(c.url)}" ${isDead || window.tvEditMode ? '' : `onclick="playIptvChannel(${idx})"`}>
+                ${logoHtml}
+                <div style="min-width:0;flex:1;">
+                  <div style="font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.name)}</div>
+                  <div style="display:flex;align-items:center;gap:4px;margin-top:2px;">${grpSub}${stTag}</div>
+                </div>
+              </div>`;
+            }).join('')}</div>`;
+          }
+          box.innerHTML = ctrlBar + bodyHtml;
+        }
       } else if (activeTab === 'history') {
         box.innerHTML = renderHistoryTab();
       } else if (activeTab === 'library') {
@@ -2117,33 +2318,33 @@
         else { const clr = qLen ? `<button class="abtn primary" style="flex:0 0 auto;padding:6px 12px;" onclick="ctrl('clear_queue')">🗑️ Xóa hết</button>` : ''; box.innerHTML = sb + `<div class="sec-head"><h2>📋 Hàng chờ</h2>${clr}</div>` + renderList(appState.queue, true); triggerPrefetch(appState.queue, true); }
       } else if (activeTab === 'settings') {
         const curThemeMode = window.TBVMediaTheme ? window.TBVMediaTheme.get() : 'dark';
-        const themeCard = `
-          <div class="vcard" style="padding:14px 16px;gap:10px;">
-            <b style="font-size:14px;color:var(--cyan);">🎨 Giao diện (Đồng bộ TBV Smart)</b>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="abtn ${curThemeMode==='dark'?'primary':''}" data-media-theme-btn="dark" style="flex:1;min-width:80px;padding:8px;" onclick="window.TBVMediaTheme&&window.TBVMediaTheme.set('dark')">🌙 Tối</button>
-              <button class="abtn ${curThemeMode==='light'?'primary':''}" data-media-theme-btn="light" style="flex:1;min-width:80px;padding:8px;" onclick="window.TBVMediaTheme&&window.TBVMediaTheme.set('light')">☀️ Sáng</button>
-              <button class="abtn ${curThemeMode==='auto'?'primary':''}" data-media-theme-btn="auto" style="flex:1;min-width:92px;padding:8px;" onclick="window.TBVMediaTheme&&window.TBVMediaTheme.set('auto')">📱 Theo máy</button>
-            </div>
-          </div>`;
-
         const until = Number(appState.sleep_until || 0);
         const sleepActive = until > (Date.now() / 1000);
-        const sleepCard = `
-          <div class="vcard" style="padding:14px 16px;gap:10px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-              <b style="font-size:14px;color:var(--cyan);">⏰ Hẹn giờ tự động tắt nhạc</b>
-              <span id="sleepStatusPill" class="sleep-pill ${sleepActive ? 'active' : ''}">Đang tắt</span>
-            </div>
-            <div style="display:flex;gap:7px;flex-wrap:wrap;">
-              ${[15, 30, 60, 90].map(m => `<button class="abtn ${sleepActive && activeSleepMins === m ? 'primary' : ''}" style="flex:1;min-width:70px;padding:8px;" onclick="setSleep(${m})">${m} phút</button>`).join('')}
-              <button class="abtn" style="flex:1;min-width:92px;padding:8px;color:#fb7185;" onclick="setSleep(0)">✕ Hủy</button>
-            </div>
-          </div>`;
-
         const eqCard = buildEqCardHtml();
+        const personalGroupHtml = `
+          <div class="s-group">
+            <div class="s-row s-row-inline">
+              <span class="s-lbl">🎨 Giao diện</span>
+              <div class="seg-ctrl">
+                <button class="seg-btn ${curThemeMode==='dark'?'primary':''}" data-media-theme-btn="dark" onclick="window.TBVMediaTheme&&window.TBVMediaTheme.set('dark')">🌙 Tối</button>
+                <button class="seg-btn ${curThemeMode==='light'?'primary':''}" data-media-theme-btn="light" onclick="window.TBVMediaTheme&&window.TBVMediaTheme.set('light')">☀️ Sáng</button>
+                <button class="seg-btn ${curThemeMode==='auto'?'primary':''}" data-media-theme-btn="auto" onclick="window.TBVMediaTheme&&window.TBVMediaTheme.set('auto')">📱 Máy</button>
+              </div>
+            </div>
+            <div class="s-row">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span class="s-lbl">⏰ Hẹn giờ tắt</span>
+                <span id="sleepStatusPill" class="sleep-pill ${sleepActive ? 'active' : ''}">Đang tắt</span>
+              </div>
+              <div class="sleep-strip">
+                ${[15, 30, 60, 90].map(m => `<button class="sleep-btn ${sleepActive && activeSleepMins === m ? 'active' : ''}" onclick="setSleep(${m})">${m}p</button>`).join('')}
+                <button class="sleep-btn cancel" onclick="setSleep(0)">✕ Hủy</button>
+              </div>
+            </div>
+            ${eqCard}
+          </div>`;
         if (!isAdmin) {
-          box.innerHTML = `<div class="sec-head"><h2>⚙️ Cài đặt cá nhân</h2></div><div style="display:flex;flex-direction:column;gap:12px;">${eqCard}${themeCard}${sleepCard}</div>`;
+          box.innerHTML = `<div class="sec-head"><h2>⚙️ Cài đặt cá nhân</h2></div><div style="display:flex;flex-direction:column;gap:12px;">${personalGroupHtml}</div>`;
           updateSleepBadge();
           return;
         }
@@ -2173,7 +2374,7 @@
 
         const haCardHtml = !isHaAddon ? `
           <details class="s-acc" ${settingsAccOpen.ha ? 'open' : ''} ontoggle="settingsAccOpen.ha=this.open">
-            <summary><span>🔗 2. Kết nối Home Assistant &amp; Loa MPD</span><span class="chev">▼</span></summary>
+            <summary><span>🔗 3. Kết nối Home Assistant &amp; Loa MPD</span><span class="chev">▼</span></summary>
             <div class="s-acc-body">
               <div style="font-size:12px;color:var(--muted);">Nhập URL Home Assistant + Long-Lived Access Token để kéo Tivi, Loa BLE, Google Home vào danh sách thiết bị.</div>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">
@@ -2201,12 +2402,98 @@
           </label>`;
         }).join('');
 
+        if (!iptvSourcesLoaded && !iptvSourcesLoading) loadIptvSourcesAdmin();
+        const iptvSrcListHtml = iptvSources.length ? iptvSources.map((s, si) => {
+          const en = s.enabled !== false;
+          const rep = iptvSrcChannelsMap[s.id];
+          const isChecking = iptvCheckingSrcId === s.id;
+          const isInsp = iptvSrcInspectId === s.id;
+          const statBadge = rep
+            ? `<span style="font-size:11px;color:#4ade80;">🟢 ${rep.alive}</span> · <span style="font-size:11px;color:#fb7185;">🔴 ${rep.dead}</span> · <span style="font-size:11px;color:var(--muted);">Tổng ${rep.total}</span>`
+            : '';
+          let inspHtml = '';
+          if (isInsp) {
+            if (isChecking) {
+              inspHtml = `<div class="iptv-insp-box"><div style="font-size:12px;color:var(--cyan);">⏳ Đang quét kiểm tra trạng thái sống/chết các kênh...</div></div>`;
+            } else if (!rep) {
+              inspHtml = `<div class="iptv-insp-box"><div style="font-size:12px;color:var(--muted);">⏳ Đang tải danh sách kênh của nguồn này...</div></div>`;
+            } else {
+              const rows = (rep.channels || []).filter(r => iptvSrcInspectFilter === 'all' || r.status === iptvSrcInspectFilter);
+              inspHtml = `
+                <div class="iptv-insp-box">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;">
+                    <div style="display:flex;gap:4px;">
+                      <button class="abtn ${iptvSrcInspectFilter==='all'?'primary':''}" style="flex:0 0 auto;padding:3px 8px;font-size:11px;" onclick="iptvSrcInspectFilter='all';renderTab()">Tất cả (${rep.total})</button>
+                      <button class="abtn ${iptvSrcInspectFilter==='ok'?'primary':''}" style="flex:0 0 auto;padding:3px 8px;font-size:11px;color:#4ade80;" onclick="iptvSrcInspectFilter='ok';renderTab()">🟢 Sống (${rep.alive})</button>
+                      <button class="abtn ${iptvSrcInspectFilter==='dead'?'primary':''}" style="flex:0 0 auto;padding:3px 8px;font-size:11px;color:#fb7185;" onclick="iptvSrcInspectFilter='dead';renderTab()">🔴 Chết (${rep.dead})</button>
+                    </div>
+                  </div>
+                  <div class="iptv-insp-list">
+                    ${rows.slice(0, 150).map(r => {
+                      const tag = r.status === 'ok'
+                        ? `<span style="color:#4ade80;font-weight:700;white-space:nowrap;">🟢 ${r.ms}ms</span>`
+                        : (r.status === 'dead'
+                            ? `<span style="color:#fb7185;font-weight:700;white-space:nowrap;">🔴 Lỗi ${r.code || 'timeout'}</span>`
+                            : `<span style="color:var(--muted);white-space:nowrap;">⚪ Chưa check</span>`);
+                      return `<div class="iptv-insp-row">
+                        <div style="min-width:0;flex:1;">
+                          <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(r.name)}</div>
+                          ${r.group ? `<div style="font-size:10.5px;color:var(--muted);">${esc(r.group)}</div>` : ''}
+                        </div>
+                        ${tag}
+                      </div>`;
+                    }).join('') || '<div style="font-size:11.5px;color:var(--muted);text-align:center;padding:6px;">Không có kênh nào ở mục lọc này.</div>'}
+                  </div>
+                </div>`;
+            }
+          }
+          return `
+          <div class="src-item" style="flex-direction:column;align-items:stretch;gap:6px;opacity:${en ? '1' : '0.58'};">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
+              <div style="min-width:0;flex:1;">
+                <div style="font-size:13px;font-weight:700;">#${si + 1} 📺 ${esc(s.name)} ${en ? '' : '<span style="font-size:11px;color:#fbbf24;">(Đang tắt)</span>'}</div>
+                <div style="font-size:11px;color:var(--muted);word-break:break-all;">${esc(s.url)}</div>
+                ${statBadge ? `<div style="margin-top:2px;">${statBadge}</div>` : ''}
+              </div>
+              <div style="display:flex;gap:4px;flex-shrink:0;">
+                ${si > 0 ? `<button class="abtn" style="flex:0 0 auto;padding:4px 7px;font-size:11px;" title="Ưu tiên lên" onclick="manageIptvSource('${esc(s.id)}','move','up')">↑</button>` : ''}
+                ${si < iptvSources.length - 1 ? `<button class="abtn" style="flex:0 0 auto;padding:4px 7px;font-size:11px;" title="Hạ ưu tiên" onclick="manageIptvSource('${esc(s.id)}','move','down')">↓</button>` : ''}
+              </div>
+            </div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              <button class="abtn" style="flex:0 0 auto;padding:4px 9px;font-size:11.5px;" onclick="manageIptvSource('${esc(s.id)}','toggle')">${en ? '⏸️ Tắt' : '▶️ Bật'}</button>
+              <button class="abtn" style="flex:0 0 auto;padding:4px 9px;font-size:11.5px;color:var(--cyan);" onclick="checkIptvSourceHealth('${esc(s.id)}')">${isChecking ? '⏳ Đang quét...' : '🔍 Kiểm tra'}</button>
+              <button class="abtn" style="flex:0 0 auto;padding:4px 9px;font-size:11.5px;" onclick="toggleInspectIptvSource('${esc(s.id)}')">📋 Kênh</button>
+              <button class="abtn" style="flex:0 0 auto;padding:4px 9px;font-size:11.5px;color:#fb7185;" onclick="deleteIptvSource('${esc(s.id)}')">🗑️ Xóa</button>
+            </div>
+            ${inspHtml}
+          </div>`;
+        }).join('') : '<div style="font-size:12px;color:var(--muted);">Chưa có nguồn M3U nào.</div>';
+
+        const iptvAdminAccHtml = `
+            <details class="s-acc" ${settingsAccOpen.iptv ? 'open' : ''} ontoggle="settingsAccOpen.iptv=this.open">
+              <summary><span>📺 2. Quản lý nguồn Tivi (IPTV / M3U) (${iptvSources.length})</span><span class="chev">▼</span></summary>
+              <div class="s-acc-body">
+                <div style="font-size:11.5px;color:var(--muted);">Chỉ Admin thấy mục này. Dán link playlist .m3u / .m3u8 để cập nhật kênh cho tab TV &amp; Radio.</div>
+                <div style="display:flex;flex-direction:column;gap:6px;">${iptvSrcListHtml}</div>
+                <div style="border-top:1px solid var(--border);padding-top:8px;display:flex;flex-direction:column;gap:6px;">
+                  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px;">
+                    <input id="newIptvName" class="s-inp" style="margin-top:0;" placeholder="Tên nguồn (VD: Kênh VN)">
+                    <input id="newIptvUrl" class="s-inp" style="margin-top:0;" placeholder="https://.../playlist.m3u">
+                  </div>
+                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <button class="abtn primary" style="flex:0 0 auto;padding:7px 14px;" onclick="addIptvSource()">➕ Thêm nguồn Tivi</button>
+                    <span id="iptvAddStatus" style="font-size:12px;color:var(--cyan);"></span>
+                  </div>
+                </div>
+              </div>
+            </details>`;
+
         box.innerHTML = `
-          <div class="sec-head"><h2>⚙️ Cài đặt hệ thống TBV Media</h2></div>
-          <div style="display:flex;flex-direction:column;gap:12px;">
-            ${eqCard}
-            ${themeCard}
-            ${sleepCard}
+          <div class="sec-head" style="margin-bottom:8px;"><h2>⚙️ Cài đặt TBV Media</h2></div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            ${personalGroupHtml}
+            <div class="s-sec-lbl">Quản trị hệ thống (Chỉ Admin)</div>
 
             <details class="s-acc" ${settingsAccOpen.nas ? 'open' : ''} ontoggle="settingsAccOpen.nas=this.open">
               <summary><span>📂 1. Quản lý nguồn NAS &amp; Thư mục (${nasSources.length})</span><span class="chev">▼</span></summary>
@@ -2229,10 +2516,12 @@
               </div>
             </details>
 
+            ${iptvAdminAccHtml}
+
             ${haCardHtml}
 
             <details class="s-acc" ${settingsAccOpen.dev ? 'open' : ''} ontoggle="settingsAccOpen.dev=this.open">
-              <summary><span>🎚️ ${isHaAddon ? '2' : '3'}. Quản lý Ẩn / Hiện thiết bị phát (Loa &amp; Tivi)</span><span class="chev">▼</span></summary>
+              <summary><span>🎚️ ${isHaAddon ? '3' : '4'}. Quản lý Ẩn / Hiện thiết bị phát (Loa &amp; Tivi)</span><span class="chev">▼</span></summary>
               <div class="s-acc-body">
                 <div style="font-size:12px;color:var(--muted);">Bỏ tích những thiết bị trùng hoặc không dùng để danh sách chọn loa gọn gàng hơn:</div>
                 <div style="display:flex;flex-direction:column;gap:7px;">${devChecks}</div>
@@ -2241,7 +2530,7 @@
             </details>
 
             <details class="s-acc" ${settingsAccOpen.ytdlp ? 'open' : ''} ontoggle="settingsAccOpen.ytdlp=this.open">
-              <summary><span>🔄 ${isHaAddon ? '3' : '4'}. Bảo trì bộ giải mã YouTube (yt-dlp)</span><span class="chev">▼</span></summary>
+              <summary><span>🔄 ${isHaAddon ? '4' : '5'}. Bảo trì bộ giải mã YouTube (yt-dlp)</span><span class="chev">▼</span></summary>
               <div class="s-acc-body">
                 <div style="font-size:12px;color:var(--muted);">Nếu YouTube thay đổi thuật toán gây lỗi tìm kiếm hoặc phát nhạc, bấm nút dưới để cập nhật yt-dlp mới nhất:</div>
                 <div><button class="abtn" style="flex:0 0 auto;padding:9px 16px;" onclick="updateYtdlp()">🔄 Cập nhật yt-dlp ngay</button></div>
@@ -2301,6 +2590,7 @@
     }
 
     function exitVideoMode(stopVideo = true) {
+      destroyIptvHls();
       isVideoMode = false;
       const vp = document.getElementById('videoPlayer');
       if (stopVideo && vp) {
@@ -2342,6 +2632,7 @@
     }
 
     async function playVideo(encItem) {
+      destroyIptvHls();
       const item = JSON.parse(decodeURIComponent(encItem));
       const target = document.getElementById('targetSel').value;
       recordHistory(item, 'video');
@@ -3361,6 +3652,790 @@
         });
       }
     })();
+  
+    // === IPTV / LIVE TV + RADIO UNIFIED LOGIC ===
+    let iptvChannels = [];
+    let iptvGroups = [];
+    let iptvMeta = { custom_groups: [], group_renames: {}, channel_overrides: {} };
+    let iptvGroup = 'ALL';
+    let iptvSearch = '';
+    let iptvViewMode = localStorage.getItem('tbv_tv_view') || 'grid';
+    let iptvLoaded = false;
+    let iptvLoading = false;
+    let currentIptvUrl = '';
+    let iptvHlsInst = null;
+    let iptvSources = [];
+    let iptvSourcesLoaded = false;
+    let iptvSourcesLoading = false;
+    let tvVoiceRec = null;
+    let tvVoiceActive = false;
+    let tvMgrChFilter = '';
+
+    function destroyIptvHls() {
+      if (iptvHlsInst) {
+        try { iptvHlsInst.destroy(); } catch (_) {}
+        iptvHlsInst = null;
+      }
+      const bar = document.getElementById('tvStreamBar');
+      if (bar) { bar.style.display = 'none'; bar.innerHTML = ''; }
+    }
+
+    function setIptvGroup(g) {
+      iptvGroup = g || 'ALL';
+      renderTab();
+    }
+
+    function toggleIptvViewMode() {
+      iptvViewMode = (iptvViewMode === 'grid') ? 'list' : 'grid';
+      try { localStorage.setItem('tbv_tv_view', iptvViewMode); } catch (_) {}
+      fetch('./api/iptv/prefs', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tv_view_mode: iptvViewMode })
+      }).catch(() => {});
+      renderTab();
+    }
+
+    function onIptvSearch(val) {
+      iptvSearch = val || '';
+      const pos = document.getElementById('iptvSearchInp')?.selectionStart || iptvSearch.length;
+      renderTab();
+      const inp = document.getElementById('iptvSearchInp');
+      if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch (_) {} }
+    }
+
+    function startTvVoiceSearch() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { toast('⚠️ Trình duyệt chưa hỗ trợ tìm bằng giọng nói'); return; }
+      if (tvVoiceActive && tvVoiceRec) {
+        try { tvVoiceRec.stop(); } catch (_) {}
+        return;
+      }
+      try {
+        const rec = new SR();
+        tvVoiceRec = rec;
+        rec.lang = 'vi-VN';
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        tvVoiceActive = true;
+        renderTab();
+        toast('🎙️ Hãy nói tên kênh cần tìm...');
+        rec.onresult = (ev) => {
+          const txt = (ev.results && ev.results[0] && ev.results[0][0] && ev.results[0][0].transcript) || '';
+          if (txt.trim()) {
+            iptvSearch = txt.trim();
+            toast('🔍 Đã nhận: ' + iptvSearch);
+          }
+        };
+        rec.onerror = () => { toast('⚠️ Không nhận được giọng nói'); };
+        rec.onend = () => { tvVoiceActive = false; tvVoiceRec = null; renderTab(); };
+        rec.start();
+      } catch (_) {
+        tvVoiceActive = false;
+        toast('⚠️ Không mở được micro');
+      }
+    }
+
+    async function loadIptvChannels(force = false) {
+      iptvLoading = true;
+      iptvLoaded = true;
+      if (activeTab === 'radio') renderTab();
+      try {
+        const res = await fetch('./api/iptv/channels' + (force ? '?refresh=1' : ''));
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (data.success) {
+          iptvChannels = data.channels || [];
+          iptvGroups = data.groups || [];
+          if (data.meta) iptvMeta = data.meta;
+          if (data.tv_view_mode === 'grid' || data.tv_view_mode === 'list') iptvViewMode = data.tv_view_mode;
+        } else {
+          toast('⚠️ ' + (data.message || 'Không tải được danh sách kênh TV'));
+        }
+      } catch (e) {
+        toast('⚠️ Không tải được danh sách kênh TV');
+      } finally {
+        iptvLoading = false;
+        if (activeTab === 'radio') renderTab();
+      }
+    }
+
+    function openTvManageModal() {
+      let m = document.getElementById('tvManageModal');
+      if (!m) {
+        m = document.createElement('div');
+        m.id = 'tvManageModal';
+        m.className = 'modal-bg';
+        m.onclick = (e) => { if (e.target === m) closeTvManageModal(); };
+        document.body.appendChild(m);
+      }
+      renderTvManageModal();
+      m.classList.add('show');
+      m.style.display = 'flex';
+    }
+
+    function closeTvManageModal() {
+      const m = document.getElementById('tvManageModal');
+      if (m) { m.classList.remove('show'); m.style.display = 'none'; }
+    }
+
+    function renderTvManageModal() {
+      const m = document.getElementById('tvManageModal');
+      if (!m) return;
+      const customGrps = (iptvMeta && iptvMeta.custom_groups) || [];
+      const deletedGrps = (iptvMeta && iptvMeta.deleted_groups) || [];
+      const allActiveGrps = Array.from(new Set([...customGrps, ...iptvGroups])).filter(Boolean);
+      const q = (tvMgrChFilter || '').trim().toLowerCase();
+      const filteredCh = iptvChannels.filter(c => !q || (c.orig_name || '').toLowerCase().includes(q) || (c.name || '').toLowerCase().includes(q));
+      const chOpts = filteredCh.slice(0, 180).map(c => {
+        const origLbl = c.orig_name || c.name || 'Kênh TV';
+        const grpTag = c.group ? `[${c.group}]` : '[Chưa nhóm]';
+        return `<option value="${esc(c.url)}">${esc(origLbl)} ${esc(grpTag)}</option>`;
+      }).join('');
+      const mgrGrpCounts = {};
+      for (const c of iptvChannels) {
+        const cg = (c.group || '').trim();
+        if (cg) mgrGrpCounts[cg] = (mgrGrpCounts[cg] || 0) + 1;
+      }
+      const grpManageOpts = allActiveGrps.length
+        ? allActiveGrps.map(g => `<option value="${esc(g)}">${esc(g)} (${mgrGrpCounts[g] || 0} kênh)</option>`).join('')
+        : '<option value="">(Không còn nhóm nào)</option>';
+      const targetGrpOpts = `<option value="">-- Không thuộc nhóm nào (Chưa phân nhóm) --</option>` + allActiveGrps.map(g =>
+        `<option value="${esc(g)}">${esc(g)}</option>`
+      ).join('');
+      const customChips = customGrps.length ? customGrps.map(g =>
+        `<span style="display:inline-flex;align-items:center;gap:5px;background:rgba(56,189,248,0.14);border:1px solid rgba(56,189,248,0.35);color:var(--cyan);font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;">${esc(g)} <button style="border:none;background:none;color:#fb7185;cursor:pointer;font-weight:800;padding:0;" data-group="${esc(g)}" onclick="tvMetaAction('delete_group',{name:this.dataset.group})">✕</button></span>`
+      ).join('') : '<span style="font-size:11.5px;color:var(--muted);">Chưa có nhóm tự tạo.</span>';
+      const restoreBtn = deletedGrps.length
+        ? `<button class="abtn" style="flex:0 0 auto;padding:4px 9px;font-size:11.5px;color:var(--cyan);" onclick="tvMetaAction('restore_groups',{})">↺ Khôi phục ${deletedGrps.length} nhóm</button>`
+        : '';
+
+      m.innerHTML = `
+        <div class="modal-box" style="max-width:480px;max-height:88vh;overflow-y:auto;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
+            <b style="font-size:14.5px;">⚙️ Tùy chỉnh Nhóm &amp; Kênh Tivi</b>
+            <div style="display:flex;gap:5px;">
+              <button class="abtn" style="flex:0 0 auto;padding:5px 8px;font-size:11.5px;" onclick="loadIptvChannels(true);toast('🔄 Đang tải lại M3U...')">🔄 Tải lại</button>
+              <button class="abtn" style="flex:0 0 auto;padding:5px 8px;font-size:11.5px;color:#fb7185;" title="Khôi phục toàn bộ nhóm và tên kênh về mặc định gốc" onclick="tvResetAllMeta()">↺ Mặc định</button>
+              <button class="abtn primary" style="flex:0 0 auto;padding:5px 10px;font-size:12px;" onclick="closeTvManageModal()">✕</button>
+            </div>
+          </div>
+
+          <div class="s-group" style="margin-bottom:4px;">
+            <div class="s-row">
+              <span class="s-lbl">➕ 1. Tạo nhóm kênh mới</span>
+              <div style="display:flex;gap:6px;">
+                <input id="tvNewGrpInp" class="s-inp" style="margin-top:0;flex:1;" placeholder="VD: Yêu thích, VTV Gia đình...">
+                <button class="abtn primary" style="flex:0 0 auto;padding:7px 12px;" onclick="tvCreateGroup()">Tạo</button>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:2px;">${customChips}</div>
+            </div>
+
+            <div class="s-row">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+                <span class="s-lbl">✏️ 2. Đổi tên hoặc Xóa nhóm kênh</span>
+                ${restoreBtn}
+              </div>
+              <select id="tvRenGrpSel" class="s-inp" style="margin-top:0;">${grpManageOpts}</select>
+              <div style="display:flex;gap:6px;">
+                <input id="tvRenGrpInp" class="s-inp" style="margin-top:0;flex:1;" placeholder="Nhập tên nhóm mới...">
+                <button class="abtn primary" style="flex:0 0 auto;padding:7px 11px;" onclick="tvRenameGroup()">💾 Lưu</button>
+                <button class="abtn" style="flex:0 0 auto;padding:7px 10px;color:#fb7185;" title="Xóa nhóm này (kênh giữ nguyên)" onclick="tvDeleteGroup()">🗑️ Xóa</button>
+              </div>
+            </div>
+
+            <div class="s-row">
+              <span class="s-lbl">📺 3. Sửa tên kênh &amp; Gán vào nhóm</span>
+              <input id="tvMgrFilterInp" class="s-inp" style="margin-top:0;" value="${esc(tvMgrChFilter)}" placeholder="🔍 Lọc nhanh theo tên kênh gốc hoặc tên mới..." oninput="tvMgrChFilter=this.value;renderTvManageModal();const el=document.getElementById('tvMgrFilterInp');if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length);}">
+              <select id="tvEditChSel" class="s-inp" style="margin-top:0;" onchange="onTvEditChSelect()">${chOpts}</select>
+              <div id="tvEditOrigHint" style="font-size:11.5px;color:var(--cyan);padding:0 2px;"></div>
+              <input id="tvEditChName" class="s-inp" style="margin-top:0;" placeholder="Nhập tên hiển thị mới (để trống = dùng tên gốc)">
+              <select id="tvEditChGrp" class="s-inp" style="margin-top:0;">${targetGrpOpts}</select>
+              <div style="display:flex;gap:6px;">
+                <button class="abtn primary" style="flex:1;padding:8px;" onclick="tvSaveChannelEdit()">💾 Lưu kênh</button>
+                <button class="abtn" style="flex:0 0 auto;padding:8px 11px;color:#fb7185;" title="Chỉ trả tên kênh về tên gốc (giữ nguyên nhóm hiện tại)" onclick="tvResetChannelEdit()">↺ Tên gốc</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+      onTvEditChSelect();
+    }
+
+    function onTvEditChSelect() {
+      const sel = document.getElementById('tvEditChSel');
+      const nameInp = document.getElementById('tvEditChName');
+      const grpSel = document.getElementById('tvEditChGrp');
+      const origHint = document.getElementById('tvEditOrigHint');
+      if (!sel || !nameInp) return;
+      const ch = iptvChannels.find(c => c.url === sel.value);
+      if (ch) {
+        const isRenamed = ch.name && ch.orig_name && ch.name !== ch.orig_name;
+        nameInp.value = isRenamed ? ch.name : '';
+        nameInp.placeholder = 'Đang dùng tên gốc: ' + (ch.orig_name || ch.name || '');
+        if (origHint) {
+          origHint.textContent = isRenamed
+            ? ('Tên gốc: ' + ch.orig_name + '  →  Đang đặt: ' + ch.name)
+            : ('Tên gốc: ' + (ch.orig_name || ch.name || '') + ' (chưa đổi tên)');
+        }
+        if (grpSel) grpSel.value = ch.group || '';
+      }
+    }
+
+    function tvDeleteGroup() {
+      const grp = document.getElementById('tvRenGrpSel')?.value || '';
+      if (!grp) return;
+      if (!confirm('Xóa nhóm "' + grp + '"?\n(Các kênh vẫn giữ nguyên ở trạng thái chưa phân nhóm)')) return;
+      if (iptvGroup === grp) iptvGroup = 'ALL';
+      tvMetaAction('delete_group', { name: grp });
+    }
+
+    function tvResetAllMeta() {
+      if (!confirm('Khôi phục toàn bộ nhóm và tên kênh của tài khoản này về mặc định gốc?')) return;
+      iptvGroup = 'ALL';
+      tvMetaAction('reset_all', {});
+    }
+    async function tvMetaAction(action, payload) {
+      try {
+        const res = await fetch('./api/iptv/meta', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action, ...payload })
+        });
+        const data = await res.json();
+        if (!data.success) { toast('⚠️ ' + (data.message || 'Lỗi lưu cài đặt')); return; }
+        toast('✅ Đã cập nhật!');
+        await loadIptvChannels(false);
+        renderTvManageModal();
+      } catch (_) {
+        toast('⚠️ Lỗi kết nối máy chủ');
+      }
+    }
+
+    function tvCreateGroup() {
+      const name = (document.getElementById('tvNewGrpInp')?.value || '').trim();
+      if (!name) { toast('⚠️ Nhập tên nhóm mới'); return; }
+      tvMetaAction('create_group', { name });
+    }
+
+    function tvRenameGroup() {
+      const orig = document.getElementById('tvRenGrpSel')?.value || '';
+      const newName = (document.getElementById('tvRenGrpInp')?.value || '').trim();
+      if (!orig) return;
+      tvMetaAction('rename_group', { orig, new_name: newName });
+    }
+
+    function tvSaveChannelEdit() {
+      const url = document.getElementById('tvEditChSel')?.value || '';
+      const name = (document.getElementById('tvEditChName')?.value || '').trim();
+      const group = document.getElementById('tvEditChGrp')?.value || '';
+      if (!url) return;
+      tvMetaAction('edit_channel', { url, name, group });
+    }
+
+    function tvResetChannelEdit() {
+      const url = document.getElementById('tvEditChSel')?.value || '';
+      if (!url) return;
+      tvMetaAction('reset_channel', { url });
+    }
+
+    async function loadIptvSourcesAdmin() {
+      if (!isAdmin) return;
+      iptvSourcesLoading = true;
+      try {
+        const res = await fetch('./api/iptv/sources');
+        if (res.ok) {
+          const data = await res.json();
+        if (data && data.reports && typeof data.reports === 'object') { Object.keys(data.reports).forEach(k => { iptvSrcChannelsMap[k] = Object.assign({}, iptvSrcChannelsMap[k] || {}, data.reports[k]); }); }
+          if (data.success) {
+            iptvSources = data.sources || [];
+            iptvSourcesLoaded = true;
+          }
+        }
+      } catch (_) {}
+      finally {
+        iptvSourcesLoading = false;
+        if (activeTab === 'settings') renderTab();
+      }
+    }
+
+    async function addIptvSource() {
+      const name = (document.getElementById('newIptvName')?.value || '').trim();
+      const url = (document.getElementById('newIptvUrl')?.value || '').trim();
+      const st = document.getElementById('iptvAddStatus');
+      if (!url) { toast('⚠️ Nhập link M3U/M3U8 trước'); return; }
+      if (st) { st.style.color = ''; st.style.fontWeight = ''; st.textContent = '⏳ Đang lưu...'; }
+      try {
+        const res = await fetch('./api/iptv/sources', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: name || 'Nguồn IPTV', url })
+        });
+        const data = await res.json();
+        if (!data.success) {
+          const msg = data.message || 'Lỗi thêm nguồn';
+          if (st) { st.style.color = '#fb7185'; st.style.fontWeight = '700'; st.textContent = '⚠️ ' + msg; }
+          toast('⚠️ ' + msg);
+          return;
+        }
+        iptvSources = data.sources || [];
+        iptvLoaded = false;
+        settingsAccOpen.iptv = true;
+        toast('✅ Đã thêm nguồn Tivi!');
+        renderTab();
+      } catch (_) {
+        if (st) { st.style.color = '#fb7185'; st.style.fontWeight = '700'; st.textContent = '⚠️ Lỗi kết nối máy chủ'; }
+        toast('⚠️ Lỗi kết nối máy chủ');
+      }
+    }
+
+    async function deleteIptvSource(id) {
+      if (!confirm('Xóa nguồn Tivi này?')) return;
+      try {
+        const res = await fetch('./api/iptv/sources?id=' + encodeURIComponent(id), { method: 'DELETE' });
+        const data = await res.json();
+        if (data.success) {
+          iptvSources = data.sources || [];
+          iptvLoaded = false;
+          settingsAccOpen.iptv = true;
+          toast('🗑️ Đã xóa nguồn Tivi');
+          renderTab();
+        }
+      } catch (_) {
+        toast('⚠️ Lỗi xóa nguồn');
+      }
+    }
+
+    function ensureHlsJs() {
+      return new Promise((resolve, reject) => {
+        if (window.Hls) return resolve(window.Hls);
+        const s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js';
+        s.onload = () => resolve(window.Hls);
+        s.onerror = () => reject(new Error('Load hls.js failed'));
+        document.head.appendChild(s);
+      });
+    }
+
+    function playIptvFromHistory(enc) {
+      try {
+        const it = JSON.parse(decodeURIComponent(enc));
+        playIptvObj({
+          name: it.title || 'Kênh TV',
+          url: it.url || it.id,
+          group: it.channel || 'Live TV',
+          logo: it.thumb || '',
+          source: it.src || 'iptv',
+          ua: it.ua || '',
+          referer: it.referer || ''
+        });
+      } catch (_) {
+        toast('⚠️ Không mở được kênh từ lịch sử');
+      }
+    }
+
+    async function playIptvChannel(idx) { if (window.tvEditMode || (window._tvSuppressClickUntil && Date.now() < window._tvSuppressClickUntil)) return;
+      const list = window._iptvFilteredCache || [];
+      const ch = list[idx];
+      if (!ch || !ch.url) return;
+      await playIptvObj(ch);
+    }
+
+    let currentIptvChannelObj = null;
+    let currentIptvStreamIdx = 0;
+    let iptvSrcInspectId = '';
+    let iptvSrcInspectFilter = 'all';
+    let iptvSrcChannelsMap = {};
+    let iptvCheckingSrcId = '';
+
+    function renderChHealthBadge(c) {
+      const tot = c.stream_count || (Array.isArray(c.streams) ? c.streams.length : 1) || 1;
+      const alive = Number(c.alive_count || 0);
+      if (c.all_dead) return `<span class="tv-st-dead">🔴 0/${tot}</span>`;
+      if (alive > 0) return `<span class="tv-st-ok">🟢 ${alive}/${tot}</span>`;
+      if (tot > 1) return `<span class="tv-multi-tag">${tot} luồng</span>`;
+      return '';
+    }
+
+    function renderStreamSwitcher() {
+      const bar = document.getElementById('tvStreamBar');
+      if (!bar) return;
+      const ch = currentIptvChannelObj;
+      if (!ch || !Array.isArray(ch.streams) || ch.streams.length < 2) {
+        bar.style.display = 'none';
+        bar.innerHTML = '';
+        return;
+      }
+      bar.style.display = 'flex';
+      bar.innerHTML = ch.streams.map((st, i) => {
+        const active = i === currentIptvStreamIdx;
+        const dot = st.status === 'ok' ? '🟢 ' : (st.status === 'dead' ? '🔴 ' : '');
+        return `<button class="tv-st-pill ${active ? 'active' : ''}" onclick="switchIptvStream(${i})">${dot}Luồng ${i + 1}</button>`;
+      }).join('');
+    }
+
+    function switchIptvStream(idx) {
+      if (!currentIptvChannelObj || !currentIptvChannelObj.streams) return;
+      if (idx < 0 || idx >= currentIptvChannelObj.streams.length) return;
+      playIptvStreamAt(currentIptvChannelObj, idx, false);
+    }
+
+    async function manageIptvSource(id, action, dir = '') {
+      try {
+        const res = await fetch('./api/iptv/sources/manage', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, action, dir })
+        });
+        const data = await res.json();
+        if (data.success) {
+          iptvSources = data.sources || [];
+          iptvLoaded = false;
+          settingsAccOpen.iptv = true;
+          renderTab();
+        } else {
+          toast('⚠️ ' + (data.message || 'Lỗi thao tác'));
+        }
+      } catch (_) { toast('⚠️ Lỗi kết nối'); }
+    }
+
+    async function toggleInspectIptvSource(id) {
+      if (iptvSrcInspectId === id) { iptvSrcInspectId = ''; renderTab(); return; }
+      iptvSrcInspectId = id;
+      iptvSrcInspectFilter = 'all';
+      settingsAccOpen.iptv = true;
+      renderTab();
+      try {
+        const res = await fetch('./api/iptv/source_channels?id=' + encodeURIComponent(id));
+        const data = await res.json();
+        if (data.success) {
+          iptvSrcChannelsMap[id] = data;
+          renderTab();
+        }
+      } catch (_) {}
+    }
+
+    async function checkIptvSourceHealth(id) {
+      if (iptvCheckingSrcId) return;
+      iptvCheckingSrcId = id;
+      iptvSrcInspectId = id;
+      settingsAccOpen.iptv = true;
+      renderTab();
+      toast('🔍 Đang quét kiểm tra luồng sống/chết (khoảng 5–10 giây)...');
+      try {
+        const res = await fetch('./api/iptv/check', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id })
+        });
+        const data = await res.json();
+        if (data.success) {
+          iptvSrcChannelsMap[id] = data;
+          iptvLoaded = false;
+          toast(`✅ Quét xong: 🟢 ${data.alive} sống · 🔴 ${data.dead} chết`);
+        } else {
+          toast('⚠️ ' + (data.message || 'Lỗi kiểm tra'));
+        }
+      } catch (_) {
+        toast('⚠️ Lỗi kiểm tra nguồn M3U');
+      } finally {
+        iptvCheckingSrcId = '';
+        renderTab();
+      }
+    }
+
+    async function playIptvObj(ch) {
+      if (!ch || !ch.url) return;
+      const streams = (Array.isArray(ch.streams) && ch.streams.length)
+        ? ch.streams
+        : [{ url: ch.url, ua: ch.ua || '', referer: ch.referer || '', source: ch.source || 'iptv', status: 'unknown' }];
+      const normCh = { ...ch, streams };
+      currentIptvChannelObj = normCh;
+      currentIptvUrl = ch.url;
+      if (typeof recordHistory === 'function') {
+        recordHistory({
+          id: ch.url,
+          type: 'iptv',
+          title: ch.name || 'Kênh TV',
+          channel: ch.group || 'Live TV',
+          thumb: ch.logo || '',
+          duration: 'LIVE',
+          src: ch.source || 'iptv',
+          url: ch.url,
+          ua: ch.ua || '',
+          referer: ch.referer || ''
+        }, 'video');
+      }
+      await playIptvStreamAt(normCh, 0, true);
+    }
+
+    async function playIptvStreamAt(ch, idx, isInitial) {
+      const streams = ch.streams || [];
+      const st = streams[idx];
+      if (!st || !st.url) return;
+      currentIptvStreamIdx = idx;
+      try {
+        const ap = document.getElementById('audioPlayer');
+        if (ap) ap.pause();
+      } catch (_) {}
+      destroyIptvHls();
+      enterVideoMode();
+      renderStreamSwitcher();
+      const vp = document.getElementById('videoPlayer');
+      if (!vp) return;
+      let proxyUrl = './stream/iptv/proxy?url=' + encodeURIComponent(st.url);
+      if (st.ua) proxyUrl += '&ua=' + encodeURIComponent(st.ua);
+      if (st.referer) proxyUrl += '&ref=' + encodeURIComponent(st.referer);
+      toast(isInitial ? ('📺 Đang mở: ' + ch.name) : (`🔄 Chuyển sang Luồng ${idx + 1}: ` + ch.name));
+
+      const tryFailover = () => {
+        st.status = 'dead';
+        if (idx + 1 < streams.length) {
+          toast(`⚠️ Luồng ${idx + 1} lỗi — tự chuyển sang Luồng ${idx + 2}...`);
+          try { const _du = (ch.streams && ch.streams[idx] && ch.streams[idx].url) || ch.url; if (_du) fetch('./api/iptv/report_status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({url: _du, status: 'dead'}) }).catch(()=>{}); } catch(e) {} playIptvStreamAt(ch, idx + 1, false);
+        } else {
+          const origCh = iptvChannels.find(x => x.url === ch.url);
+          try { const _du2 = (streams && streams[idx] && streams[idx].url) || ch.url; if (_du2) fetch('./api/iptv/report_status', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({url: _du2, status: 'dead'}) }).catch(()=>{}); } catch(e) {} if (origCh) { origCh.all_dead = true; origCh.alive_count = 0; origCh.dead_count = streams.length; }
+          renderStreamSwitcher();
+          if (activeTab === 'radio') renderTab();
+          toast('⚠️ Kênh tạm thời không phát được');
+        }
+      };
+
+      if (vp.canPlayType('application/vnd.apple.mpegurl')) {
+        vp.onerror = () => tryFailover();
+        vp.src = proxyUrl;
+        vp.play().catch(() => {});
+      } else {
+        try {
+          const HlsLib = await ensureHlsJs();
+          if (HlsLib && HlsLib.isSupported()) {
+            iptvHlsInst = new HlsLib({ enableWorker: true, lowLatencyMode: true });
+            iptvHlsInst.loadSource(proxyUrl);
+            iptvHlsInst.attachMedia(vp);
+            iptvHlsInst.on(HlsLib.Events.MANIFEST_PARSED, () => vp.play().catch(() => {}));
+            iptvHlsInst.on(HlsLib.Events.ERROR, (_, d) => {
+              if (d && d.fatal) tryFailover();
+            });
+          } else {
+            vp.onerror = () => tryFailover();
+            vp.src = proxyUrl;
+            vp.play().catch(() => {});
+          }
+        } catch (_) {
+          vp.onerror = () => tryFailover();
+          vp.src = proxyUrl;
+          vp.play().catch(() => {});
+        }
+      }
+      if (activeTab === 'radio') renderTab();
+    }
   </script>
+
+<script>
+(function(){
+  if (window.__tbvIptvAutoSyncStarted) return;
+  window.__tbvIptvAutoSyncStarted = true;
+  let lastSig = '';
+  async function syncIptvHealthSilently() {
+    try {
+      if (document.visibilityState !== 'visible' || window.tvEditMode) return;
+      if (!document.getElementById('tvGroupSel')) return;
+      const modal = document.getElementById('tvCfgModal');
+      if (modal && (modal.classList.contains('open') || modal.style.display === 'flex')) return;
+      const ae = document.activeElement;
+      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA')) return;
+      const r = await fetch('./api/iptv/channels', { cache: 'no-store' });
+      const d = await r.json();
+      if (!d || !d.success || !Array.isArray(d.channels)) return;
+      const sig = d.channels.map(c => (c.url || '') + ':' + (c.alive_count || 0) + ':' + (c.all_dead ? 1 : 0)).join('|');
+      if (!lastSig) { lastSig = sig; return; }
+      if (sig !== lastSig) {
+        lastSig = sig;
+        if (typeof iptvChannels !== 'undefined') {
+          iptvChannels = d.channels;
+          if (typeof iptvGroups !== 'undefined' && Array.isArray(d.groups)) iptvGroups = d.groups;
+          const sy = window.scrollY;
+          if (typeof renderTab === 'function') renderTab();
+          window.scrollTo(0, sy);
+        }
+      }
+    } catch (e) {}
+  }
+  setInterval(syncIptvHealthSilently, 180000);
+})();
+</script>
+
+
+<script>
+(function(){
+  if (window.__tbvTvUxProInit) return;
+  window.__tbvTvUxProInit = true;
+
+  try { window.iptvStatusFilter = localStorage.getItem('tbv_iptv_status_filter') || 'all'; } catch(e) { window.iptvStatusFilter = 'all'; }
+  window.tvEditMode = false;
+  window._tvSuppressClickUntil = 0;
+
+  let idleTimer = null;
+  let holdTimer = null;
+  let holdStartX = 0, holdStartY = 0;
+  let dragState = null;
+
+  window.setIptvStatusFilter = function(val) {
+    window.iptvStatusFilter = val || 'all';
+    try { localStorage.setItem('tbv_iptv_status_filter', window.iptvStatusFilter); } catch(e) {}
+    if (typeof renderTab === 'function') renderTab();
+  };
+
+  function resetIdleTimer() {
+    clearTimeout(idleTimer);
+    if (!window.tvEditMode) return;
+    idleTimer = setTimeout(() => { window.exitTvEditMode(true); }, 10000);
+  }
+
+  window.enterTvEditMode = function() {
+    if (window.tvEditMode) return;
+    window.tvEditMode = true;
+    window._tvSuppressClickUntil = Date.now() + 600;
+    try { if (navigator.vibrate) navigator.vibrate(45); } catch(e) {}
+    const ca = document.getElementById('contentArea');
+    const st = ca ? ca.scrollTop : 0;
+    if (typeof renderTab === 'function') renderTab();
+    if (ca) ca.scrollTop = st;
+    if (typeof toast === 'function') toast('✋ Đã bật chế độ sắp xếp — kéo thả kênh để đổi vị trí');
+    resetIdleTimer();
+  };
+
+  window.exitTvEditMode = function(autoExited) {
+    clearTimeout(idleTimer);
+    if (!window.tvEditMode) return;
+    window.tvEditMode = false;
+    window._tvSuppressClickUntil = Date.now() + 300;
+    const ca = document.getElementById('contentArea');
+    const st = ca ? ca.scrollTop : 0;
+    if (typeof renderTab === 'function') renderTab();
+    if (ca) ca.scrollTop = st;
+    if (autoExited && typeof toast === 'function') toast('✅ Đã tự động thoát chế độ sắp xếp');
+  };
+
+  let _saveOrderTimer = null;
+  function saveChannelOrder() {
+    clearTimeout(_saveOrderTimer);
+    _saveOrderTimer = setTimeout(async () => {
+      try {
+        if (typeof iptvChannels === 'undefined' || !Array.isArray(iptvChannels)) return;
+        const order = iptvChannels.slice(0, 600).map(c => c.url).filter(Boolean);
+        await fetch('./api/iptv/meta', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'reorder_channels', order })
+        });
+      } catch(e) {}
+    }, 600);
+  }
+
+  function applyReorder(fromUrl, toUrl) {
+    if (!fromUrl || !toUrl || fromUrl === toUrl) return;
+    if (typeof iptvChannels === 'undefined' || !Array.isArray(iptvChannels)) return;
+    const fi = iptvChannels.findIndex(c => c.url === fromUrl);
+    const ti = iptvChannels.findIndex(c => c.url === toUrl);
+    if (fi < 0 || ti < 0 || fi === ti) return;
+    const [moved] = iptvChannels.splice(fi, 1);
+    iptvChannels.splice(ti, 0, moved);
+    const ca = document.getElementById('contentArea');
+    const st = ca ? ca.scrollTop : 0;
+    if (typeof renderTab === 'function') renderTab();
+    if (ca) ca.scrollTop = st;
+    saveChannelOrder();
+    resetIdleTimer();
+  }
+
+  function clearDropTargets() {
+    document.querySelectorAll('.tv-drop-target').forEach(el => el.classList.remove('tv-drop-target'));
+  }
+
+  document.addEventListener('pointerdown', (e) => {
+    const card = e.target && e.target.closest ? e.target.closest('.tv-card[data-tv-url], .tv-row[data-tv-url]') : null;
+    if (!card) return;
+    if (!window.tvEditMode) {
+      clearTimeout(holdTimer);
+      holdStartX = e.clientX;
+      holdStartY = e.clientY;
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        window.enterTvEditMode();
+      }, 3000);
+      return;
+    }
+    e.preventDefault();
+    resetIdleTimer();
+    const rect = card.getBoundingClientRect();
+    const ghost = card.cloneNode(true);
+    ghost.classList.remove('tv-editing');
+    ghost.classList.add('tv-drag-ghost');
+    ghost.style.width = rect.width + 'px';
+    ghost.style.height = rect.height + 'px';
+    ghost.style.left = rect.left + 'px';
+    ghost.style.top = rect.top + 'px';
+    document.body.appendChild(ghost);
+    card.style.opacity = '0.22';
+    dragState = {
+      el: card,
+      ghost,
+      fromUrl: card.getAttribute('data-tv-url'),
+      offX: e.clientX - rect.left,
+      offY: e.clientY - rect.top,
+      targetUrl: null
+    };
+  }, { passive: false });
+
+  document.addEventListener('pointermove', (e) => {
+    if (holdTimer) {
+      if (Math.hypot(e.clientX - holdStartX, e.clientY - holdStartY) > 10) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+    }
+    if (!dragState) return;
+    e.preventDefault();
+    resetIdleTimer();
+    dragState.ghost.style.left = (e.clientX - dragState.offX) + 'px';
+    dragState.ghost.style.top = (e.clientY - dragState.offY) + 'px';
+
+    const ca = document.getElementById('contentArea');
+    if (ca) {
+      const cr = ca.getBoundingClientRect();
+      if (e.clientY < cr.top + 80) ca.scrollTop -= 12;
+      else if (e.clientY > cr.bottom - 50) ca.scrollTop += 12;
+    }
+
+    clearDropTargets();
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const tCard = under && under.closest ? under.closest('.tv-card[data-tv-url], .tv-row[data-tv-url]') : null;
+    if (tCard && tCard !== dragState.el) {
+      tCard.classList.add('tv-drop-target');
+      dragState.targetUrl = tCard.getAttribute('data-tv-url');
+    } else {
+      dragState.targetUrl = null;
+    }
+  }, { passive: false });
+
+  function finishDrag() {
+    if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+    if (!dragState) return;
+    const { el, ghost, fromUrl, targetUrl } = dragState;
+    dragState = null;
+    if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
+    if (el) el.style.opacity = '';
+    clearDropTargets();
+    if (targetUrl && targetUrl !== fromUrl) {
+      applyReorder(fromUrl, targetUrl);
+    } else {
+      resetIdleTimer();
+    }
+  }
+
+  document.addEventListener('pointerup', finishDrag);
+  document.addEventListener('pointercancel', finishDrag);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && window.tvEditMode) window.exitTvEditMode(false);
+  });
+})();
+</script>
+
 </body>
 </html>

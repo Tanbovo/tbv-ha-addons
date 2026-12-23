@@ -23,7 +23,7 @@ mkdir -p /tmp/tbv_media_cache/art /tmp/tbv_media_cache/hls /tmp/tbv_media_cache/
 
 POT_PID=""
 if [ -f "/opt/bgutil-pot/server/src/main.ts" ]; then
-    echo "[TBV Media v2.5.2] Starting bgutil-pot server on 127.0.0.1:4416..."
+    echo "[TBV Media v2.6.0] Starting bgutil-pot server on 127.0.0.1:4416..."
     (
         cd /opt/bgutil-pot/server/node_modules && \
         exec /usr/local/bin/deno run --allow-env --allow-net --allow-ffi=. --allow-read=. \
@@ -38,14 +38,14 @@ if [ -f "/opt/bgutil-pot/server/src/main.ts" ]; then
     done
 fi
 
-echo "[TBV Media v2.5.2] Starting TBV Media server..."
+echo "[TBV Media v2.6.0] Starting TBV Media server..."
 python3 /app/app.py &
 APP_PID=$!
 
 STOPPING=0
 cleanup() {
     STOPPING=1
-    echo "[TBV Media v2.5.2] Stopping TBV Media & bgutil-pot gracefully..."
+    echo "[TBV Media v2.6.0] Stopping TBV Media & bgutil-pot gracefully..."
     kill -TERM "$APP_PID" 2>/dev/null || true
     [ -n "$POT_PID" ] && kill -TERM "$POT_PID" 2>/dev/null || true
     wait "$APP_PID" 2>/dev/null || true
@@ -64,7 +64,7 @@ EXIT_CODE=$?
 set -e
 
 if [ "$STOPPING" -eq 0 ]; then
-    echo "[TBV Media v2.5.2] Child process exited (code ${EXIT_CODE}) — shutting down remaining process..."
+    echo "[TBV Media v2.6.0] Child process exited (code ${EXIT_CODE}) — shutting down remaining process..."
     kill -TERM "$APP_PID" 2>/dev/null || true
     [ -n "$POT_PID" ] && kill -TERM "$POT_PID" 2>/dev/null || true
     wait "$APP_PID" 2>/dev/null || true
